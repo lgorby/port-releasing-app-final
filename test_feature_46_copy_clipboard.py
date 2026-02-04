@@ -95,12 +95,19 @@ def test_copy_to_clipboard():
         result["info"].append(f"Selecting port {port_number} (PID: {pid})")
 
         # Simulate row selection by calling the selection callback
-        if hasattr(port_list_view, '_on_row_select'):
-            port_list_view._on_row_select(first_port)
-            app.root.update()
-            time.sleep(0.2)
+        # The method is _on_row_click and requires both port and row_frame
+        if hasattr(port_list_view, '_on_row_click') and hasattr(port_list_view, 'row_frames'):
+            # Get the first row frame (index 0)
+            if 0 in port_list_view.row_frames:
+                row_frame = port_list_view.row_frames[0]
+                port_list_view._on_row_click(first_port, row_frame)
+                app.root.update()
+                time.sleep(0.2)
+            else:
+                result["errors"].append("row_frames[0] not found")
+                result["success"] = False
         else:
-            result["errors"].append("_on_row_select method not found")
+            result["errors"].append("_on_row_click method or row_frames not found")
             result["success"] = False
 
         # Verify a command is now displayed in CLI panel
