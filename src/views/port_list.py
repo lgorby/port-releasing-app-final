@@ -450,11 +450,14 @@ class PortListView(ctk.CTkFrame):
         risk = self.classifier.classify(port)
         recommendation = self.classifier.get_recommendation(port)
         is_suspicious = recommendation.get("suspicious", False)
+        has_conflict = self.classifier.has_conflict(port)
+        has_socket_issue = self.classifier.has_socket_issue(port)
         colors = {
             "safe": "#4CAF50",
             "caution": "#FF9800",
             "critical": "#F44336",
             "suspicious": "#9C27B0",  # Purple for suspicious ports
+            "conflict": "#E91E63",  # Pink for conflicts
         }
 
         # Get column configuration for consistent alignment with headers
@@ -502,8 +505,15 @@ class PortListView(ctk.CTkFrame):
         pid_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
 
         # Status indicator with tooltip showing recommendation
-        # Use suspicious color and indicator if port is suspicious
-        if is_suspicious:
+        # Priority: Conflict > Suspicious > Risk
+        if has_conflict or has_socket_issue:
+            conflict_info = self.classifier.get_conflict_info(port)
+            if has_conflict:
+                status_text = "! Conflict"
+            else:
+                status_text = "~ TIME_WAIT"
+            status_color = colors.get("conflict", "#E91E63")
+        elif is_suspicious:
             status_text = "⚠ Suspicious"
             status_color = colors.get("suspicious", "#9C27B0")
         else:
@@ -524,6 +534,14 @@ class PortListView(ctk.CTkFrame):
         tooltip_text = recommendation.get("text", "")
         if port_description:
             tooltip_text = f"{port_description}\n{tooltip_text}"
+
+        # Add conflict warning to tooltip if applicable
+        if has_conflict or has_socket_issue:
+            conflict_info = self.classifier.get_conflict_info(port)
+            if conflict_info:
+                conflict_msg = conflict_info.get("message", "")
+                conflict_suggestion = conflict_info.get("suggestion", "")
+                tooltip_text = f"⚠️ CONFLICT: {conflict_msg}\n\nSuggestion: {conflict_suggestion}\n\n{tooltip_text}"
 
         # Add suspicious reason to tooltip if applicable
         suspicious_reason = recommendation.get("suspicious_reason")
