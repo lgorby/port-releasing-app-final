@@ -1,0 +1,11 @@
+# Port Manager Dependencies
+# Python 3.10+ required
+
+# GUI Framework
+customtkinter>=5.2.0
+
+# Process and Network Utilities
+psutil>=5.9.0
+
+# For building executables (optional, for distribution)
+pyinstaller>=6.0.0

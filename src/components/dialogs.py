@@ -1,0 +1,199 @@
+"""
+Dialog Components - Confirmation and warning dialogs.
+"""
+
+import customtkinter as ctk
+from typing import Callable, Optional
+
+
+class ConfirmationDialog(ctk.CTkToplevel):
+    """Dialog for confirming port release actions."""
+
+    def __init__(
+        self,
+        parent,
+        title: str = "Confirm Action",
+        message: str = "Are you sure?",
+        process_name: str = "",
+        on_confirm: Optional[Callable[[], None]] = None,
+        on_cancel: Optional[Callable[[], None]] = None,
+        **kwargs
+    ):
+        """Initialize the confirmation dialog."""
+        super().__init__(parent, **kwargs)
+
+        self.on_confirm = on_confirm
+        self.on_cancel = on_cancel
+
+        self.title(title)
+        self.geometry("400x200")
+        self.resizable(False, False)
+
+        # Center the dialog
+        self.transient(parent)
+        self.grab_set()
+
+        self._setup_ui(message, process_name)
+
+    def _setup_ui(self, message: str, process_name: str):
+        """Set up the dialog UI."""
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+
+        # Message frame
+        msg_frame = ctk.CTkFrame(self)
+        msg_frame.grid(row=0, column=0, sticky="nsew", padx=20, pady=20)
+        msg_frame.grid_columnconfigure(0, weight=1)
+
+        # Message
+        msg_label = ctk.CTkLabel(
+            msg_frame,
+            text=message,
+            font=ctk.CTkFont(size=14),
+            wraplength=350,
+        )
+        msg_label.grid(row=0, column=0, pady=10)
+
+        if process_name:
+            process_label = ctk.CTkLabel(
+                msg_frame,
+                text=f"This will terminate: {process_name}",
+                font=ctk.CTkFont(size=12, weight="bold"),
+            )
+            process_label.grid(row=1, column=0, pady=5)
+
+        # Buttons frame
+        btn_frame = ctk.CTkFrame(msg_frame, fg_color="transparent")
+        btn_frame.grid(row=2, column=0, pady=15)
+
+        cancel_btn = ctk.CTkButton(
+            btn_frame,
+            text="Cancel",
+            command=self._on_cancel,
+            width=100,
+        )
+        cancel_btn.grid(row=0, column=0, padx=10)
+
+        confirm_btn = ctk.CTkButton(
+            btn_frame,
+            text="Confirm",
+            command=self._on_confirm,
+            width=100,
+            fg_color="#F44336",
+            hover_color="#D32F2F",
+        )
+        confirm_btn.grid(row=0, column=1, padx=10)
+
+    def _on_confirm(self):
+        """Handle confirm button click."""
+        if self.on_confirm:
+            self.on_confirm()
+        self.destroy()
+
+    def _on_cancel(self):
+        """Handle cancel button click."""
+        if self.on_cancel:
+            self.on_cancel()
+        self.destroy()
+
+
+class WarningDialog(ctk.CTkToplevel):
+    """Dialog for displaying warnings about risky actions."""
+
+    def __init__(
+        self,
+        parent,
+        title: str = "Warning",
+        message: str = "This action may be dangerous.",
+        warning_details: str = "",
+        on_proceed: Optional[Callable[[], None]] = None,
+        on_cancel: Optional[Callable[[], None]] = None,
+        **kwargs
+    ):
+        """Initialize the warning dialog."""
+        super().__init__(parent, **kwargs)
+
+        self.on_proceed = on_proceed
+        self.on_cancel = on_cancel
+
+        self.title(title)
+        self.geometry("450x250")
+        self.resizable(False, False)
+
+        # Center the dialog
+        self.transient(parent)
+        self.grab_set()
+
+        self._setup_ui(message, warning_details)
+
+    def _setup_ui(self, message: str, warning_details: str):
+        """Set up the dialog UI."""
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+
+        # Message frame
+        msg_frame = ctk.CTkFrame(self)
+        msg_frame.grid(row=0, column=0, sticky="nsew", padx=20, pady=20)
+        msg_frame.grid_columnconfigure(0, weight=1)
+
+        # Warning icon/indicator
+        warning_label = ctk.CTkLabel(
+            msg_frame,
+            text="WARNING",
+            font=ctk.CTkFont(size=18, weight="bold"),
+            text_color="#FF9800",
+        )
+        warning_label.grid(row=0, column=0, pady=10)
+
+        # Message
+        msg_label = ctk.CTkLabel(
+            msg_frame,
+            text=message,
+            font=ctk.CTkFont(size=14),
+            wraplength=400,
+        )
+        msg_label.grid(row=1, column=0, pady=5)
+
+        if warning_details:
+            details_label = ctk.CTkLabel(
+                msg_frame,
+                text=warning_details,
+                font=ctk.CTkFont(size=12),
+                text_color="#FF9800",
+                wraplength=400,
+            )
+            details_label.grid(row=2, column=0, pady=5)
+
+        # Buttons frame
+        btn_frame = ctk.CTkFrame(msg_frame, fg_color="transparent")
+        btn_frame.grid(row=3, column=0, pady=15)
+
+        cancel_btn = ctk.CTkButton(
+            btn_frame,
+            text="Cancel",
+            command=self._on_cancel,
+            width=100,
+        )
+        cancel_btn.grid(row=0, column=0, padx=10)
+
+        proceed_btn = ctk.CTkButton(
+            btn_frame,
+            text="Proceed Anyway",
+            command=self._on_proceed,
+            width=120,
+            fg_color="#FF9800",
+            hover_color="#F57C00",
+        )
+        proceed_btn.grid(row=0, column=1, padx=10)
+
+    def _on_proceed(self):
+        """Handle proceed button click."""
+        if self.on_proceed:
+            self.on_proceed()
+        self.destroy()
+
+    def _on_cancel(self):
+        """Handle cancel button click."""
+        if self.on_cancel:
+            self.on_cancel()
+        self.destroy()
