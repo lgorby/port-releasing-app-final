@@ -1319,3 +1319,74 @@ Process selection (Feature #63):
 - Process selection integrates with existing multi-select
 - All changes committed to git
 
+
+## Session 18 - 2026-02-04
+
+### Features Completed (Batch #65, #67, #70):
+
+44. Feature #65: Suspicious port detection and alerts - PASSED
+    - Added SUSPICIOUS_PORTS dictionary with 32 known malware/backdoor ports
+    - Ports include: 4444 (Metasploit), 31337 (Back Orifice), 6666 (Mstream), etc.
+    - Added is_suspicious() and get_suspicious_reason() methods to PortClassifier
+    - Updated get_recommendation() to include suspicious flag and purple icon
+    - Added Security Alerts section to dashboard with dismissable alerts
+    - Updated port list to show "Suspicious" status with purple (#9C27B0) color
+    - Visual verification: screenshot shows port 8888 flagged as suspicious
+    - All 8 unit tests pass
+
+45. Feature #67: Port conflict detection and warnings - PASSED
+    - Updated PortScanner to track conflict data (has_conflict, conflict_processes)
+    - Added TIME_WAIT and socket state detection (has_time_wait, socket_states)
+    - Added has_conflict(), has_socket_issue(), get_conflict_info() to PortClassifier
+    - Updated port list to show "! Conflict" or "~ TIME_WAIT" with pink (#E91E63) color
+    - Updated dashboard alerts to show both suspicious and conflict alerts
+    - Conflict alerts show [CONFLICT] prefix with detailed process info
+    - Visual verification: screenshot shows 202 conflicts detected
+    - All 8 unit tests pass
+
+46. Feature #70: Anomaly detection alerts - PASSED
+    - Created AnomalyDetector service with baseline tracking
+    - Implements new process detection (filters known system processes)
+    - Implements port spike detection (50% threshold)
+    - Baseline persists to .port_baseline.json file
+    - Integrated with dashboard to show orange (#E65100) [ANOMALY] alerts
+    - Alert context includes process, PID, ports, message, suggestion
+    - Added dismiss functionality for anomaly alerts
+    - All 9 unit tests pass
+
+### Current Status:
+- 63/78 features passing (80.8%)
+- All 3 assigned features implemented and verified
+
+### Files Created/Modified:
+
+**New Files:**
+- src/services/anomaly_detector.py - Anomaly detection service
+- test_feature_65_suspicious_ports.py - Suspicious port detection tests
+- test_feature_65_visual.py - Visual test for feature #65
+- test_feature_67_conflict_detection.py - Port conflict detection tests
+- test_feature_67_visual.py - Visual test for feature #67
+- test_feature_70_anomaly_detection.py - Anomaly detection tests
+- test_feature_70_visual.py - Visual test for feature #70
+
+**Modified Files:**
+- src/services/classifier.py - Added suspicious, conflict, anomaly detection methods
+- src/services/port_scanner.py - Added conflict and socket state tracking
+- src/views/dashboard.py - Added alerts for suspicious, conflicts, and anomalies
+- src/views/port_list.py - Added visual indicators for suspicious and conflict ports
+- src/app.py - Integrated AnomalyDetector service
+
+### Screenshots Added:
+- screenshots/feature_65_dashboard.png - Suspicious port alert (port 8888)
+- screenshots/feature_67_dashboard.png - Conflict alerts (202 conflicts)
+- screenshots/feature_70_dashboard.png - Dashboard with anomaly detection
+
+### Technical Notes:
+- Suspicious ports use purple (#9C27B0) indicator
+- Conflict ports use pink (#E91E63) indicator
+- Anomaly alerts use orange (#E65100) indicator
+- All alert types can be dismissed individually or all at once
+- Baseline tracking filters known system processes to reduce false positives
+- Port scanner detected 350-400 ports across tests
+- All changes committed to git
+
