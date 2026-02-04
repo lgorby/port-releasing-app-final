@@ -319,7 +319,10 @@ class PortListView(ctk.CTkFrame):
 
     def _create_row(self, index: int, port: Dict[str, Any]):
         """Create a port row."""
+        from ..components.dialogs import Tooltip
+
         risk = self.classifier.classify(port)
+        recommendation = self.classifier.get_recommendation(port)
         colors = {
             "safe": "#4CAF50",
             "caution": "#FF9800",
@@ -337,10 +340,16 @@ class PortListView(ctk.CTkFrame):
         click_handler = lambda e, p=port, rf=row_frame: self._on_row_click(p, rf)
         row_frame.bind("<Button-1>", click_handler)
 
-        # Port number
-        port_label = ctk.CTkLabel(row_frame, text=str(port.get("port", "")))
+        # Port number with tooltip showing description
+        port_num = port.get("port", "")
+        port_label = ctk.CTkLabel(row_frame, text=str(port_num))
         port_label.grid(row=0, column=0, padx=10, pady=5, sticky="w")
         port_label.bind("<Button-1>", click_handler)
+
+        # Add tooltip showing port description if available
+        port_description = self.classifier.get_description(port_num)
+        if port_description:
+            Tooltip(port_label, f"Port {port_num}: {port_description}")
 
         # Protocol
         protocol_label = ctk.CTkLabel(row_frame, text=port.get("protocol", ""))
@@ -357,7 +366,7 @@ class PortListView(ctk.CTkFrame):
         pid_label.grid(row=0, column=3, padx=10, pady=5, sticky="w")
         pid_label.bind("<Button-1>", click_handler)
 
-        # Status indicator
+        # Status indicator with tooltip showing recommendation
         status_label = ctk.CTkLabel(
             row_frame,
             text=risk.capitalize(),
@@ -365,6 +374,12 @@ class PortListView(ctk.CTkFrame):
         )
         status_label.grid(row=0, column=4, padx=10, pady=5, sticky="w")
         status_label.bind("<Button-1>", click_handler)
+
+        # Add tooltip with recommendation text
+        tooltip_text = recommendation.get("text", "")
+        if port_description:
+            tooltip_text = f"{port_description}\n{tooltip_text}"
+        Tooltip(status_label, tooltip_text)
 
     def _on_row_click(self, port: Dict[str, Any], row_frame: ctk.CTkFrame):
         """Handle row click."""

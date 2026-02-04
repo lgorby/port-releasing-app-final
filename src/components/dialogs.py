@@ -6,6 +6,78 @@ import customtkinter as ctk
 from typing import Callable, Optional
 
 
+class Tooltip:
+    """Simple tooltip widget for CustomTkinter."""
+
+    def __init__(self, widget, text: str = "", delay: int = 500):
+        """
+        Initialize the tooltip.
+
+        Args:
+            widget: The widget to attach the tooltip to
+            text: The tooltip text to display
+            delay: Delay in milliseconds before showing tooltip
+        """
+        self.widget = widget
+        self.text = text
+        self.delay = delay
+        self.tooltip_window = None
+        self.after_id = None
+
+        # Bind events
+        self.widget.bind("<Enter>", self._schedule_show)
+        self.widget.bind("<Leave>", self._hide)
+        self.widget.bind("<Button-1>", self._hide)
+
+    def _schedule_show(self, event=None):
+        """Schedule tooltip to show after delay."""
+        self._hide()
+        self.after_id = self.widget.after(self.delay, self._show)
+
+    def _show(self, event=None):
+        """Show the tooltip."""
+        if not self.text:
+            return
+
+        # Get widget position
+        x = self.widget.winfo_rootx() + 20
+        y = self.widget.winfo_rooty() + self.widget.winfo_height() + 5
+
+        # Create tooltip window
+        self.tooltip_window = ctk.CTkToplevel(self.widget)
+        self.tooltip_window.wm_overrideredirect(True)  # Remove window decorations
+        self.tooltip_window.wm_geometry(f"+{x}+{y}")
+
+        # Make sure tooltip is on top
+        self.tooltip_window.wm_attributes("-topmost", True)
+
+        # Tooltip label
+        label = ctk.CTkLabel(
+            self.tooltip_window,
+            text=self.text,
+            fg_color=("#F5F5F5", "#333333"),  # Light/dark mode colors
+            corner_radius=4,
+            padx=8,
+            pady=4,
+            font=ctk.CTkFont(size=12),
+        )
+        label.pack()
+
+    def _hide(self, event=None):
+        """Hide the tooltip."""
+        if self.after_id:
+            self.widget.after_cancel(self.after_id)
+            self.after_id = None
+
+        if self.tooltip_window:
+            self.tooltip_window.destroy()
+            self.tooltip_window = None
+
+    def update_text(self, text: str):
+        """Update the tooltip text."""
+        self.text = text
+
+
 class ConfirmationDialog(ctk.CTkToplevel):
     """Dialog for confirming port release actions."""
 
