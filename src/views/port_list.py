@@ -333,9 +333,40 @@ class PortListView(ctk.CTkFrame):
         if not self.selected_port:
             return
 
-        # TODO: Implement actual port release logic
-        # For now, just refresh the list
-        self.refresh()
+        from ..services.port_releaser import PortReleaser
+        from ..components.dialogs import ErrorDialog
+
+        pid = self.selected_port.get("pid", 0)
+        process_name = self.selected_port.get("process", "")
+
+        # Create releaser and attempt primary method
+        releaser = PortReleaser()
+        success, message, commands_tried = releaser.release(pid, process_name)
+
+        # Send the primary command (first one tried) to CLI panel
+        if commands_tried and self.on_command:
+            # Send the first (primary) command to CLI panel
+            self.on_command(commands_tried[0])
+
+            # If multiple commands were tried, send them all for history
+            for cmd in commands_tried[1:]:
+                self.on_command(cmd)
+
+        if success:
+            # Refresh the list to show updated ports
+            self.refresh()
+            # Clear selection since port may be gone
+            self.selected_port = None
+            self.release_btn.configure(state="disabled")
+        else:
+            # Show error dialog
+            ErrorDialog(
+                self.winfo_toplevel(),
+                title="Release Failed",
+                message=f"Failed to release port.",
+                error_details=message,
+                on_retry=self._do_release,
+            )
 
     def _on_dialog_cancel(self):
         """Handle dialog cancel."""
