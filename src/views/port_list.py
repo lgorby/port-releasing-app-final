@@ -102,6 +102,13 @@ class PortListView(ctk.CTkFrame):
             font=ctk.CTkFont(size=14),
         )
 
+        # Loading indicator (hidden by default)
+        self.loading_label = ctk.CTkLabel(
+            self,
+            text="Scanning ports...",
+            font=ctk.CTkFont(size=14),
+        )
+
         # Action buttons frame
         self.action_frame = ctk.CTkFrame(self)
         self.action_frame.grid(row=3, column=0, sticky="ew", padx=10, pady=10)
@@ -130,6 +137,7 @@ class PortListView(ctk.CTkFrame):
 
     def refresh(self):
         """Refresh the port list."""
+        self._show_loading()
         self._hide_error()
 
         # Scan with error handling
@@ -141,6 +149,15 @@ class PortListView(ctk.CTkFrame):
             self._hide_error()
 
         self._apply_filters()
+        self._hide_loading()
+
+    def _show_loading(self):
+        """Show loading indicator."""
+        self.loading_label.grid(row=5, column=0, pady=10)
+
+    def _hide_loading(self):
+        """Hide loading indicator."""
+        self.loading_label.grid_forget()
 
     def _show_error(self, message: str):
         """Show error message in the port list view."""
