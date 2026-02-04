@@ -31,6 +31,8 @@ class PortListView(ctk.CTkFrame):
         self.ports: List[Dict[str, Any]] = []
         self.filtered_ports: List[Dict[str, Any]] = []
         self.selected_port: Optional[Dict[str, Any]] = None
+        self.selected_row_frame: Optional[ctk.CTkFrame] = None
+        self.row_frames: Dict[int, ctk.CTkFrame] = {}  # Map port index to frame
 
         self._setup_ui()
         self.refresh()
@@ -128,8 +130,48 @@ class PortListView(ctk.CTkFrame):
 
     def refresh(self):
         """Refresh the port list."""
-        self.ports = self.port_scanner.scan()
+        self._hide_error()
+
+        # Scan with error handling
+        self.ports, error = self.port_scanner.scan_with_error()
+
+        if error:
+            self._show_error(error.message)
+        else:
+            self._hide_error()
+
         self._apply_filters()
+
+    def _show_error(self, message: str):
+        """Show error message in the port list view."""
+        if not hasattr(self, 'error_frame'):
+            self.error_frame = ctk.CTkFrame(self, fg_color="#FFEBEE")
+            self.error_label = ctk.CTkLabel(
+                self.error_frame,
+                text="",
+                font=ctk.CTkFont(size=12),
+                text_color="#F44336",
+                wraplength=400,
+            )
+            self.error_label.grid(row=0, column=0, padx=10, pady=5)
+
+            self.retry_btn = ctk.CTkButton(
+                self.error_frame,
+                text="Retry",
+                command=self.refresh,
+                width=80,
+                height=28,
+                fg_color="#2196F3",
+            )
+            self.retry_btn.grid(row=0, column=1, padx=10, pady=5)
+
+        self.error_label.configure(text=message)
+        self.error_frame.grid(row=4, column=0, sticky="ew", padx=10, pady=10)
+
+    def _hide_error(self):
+        """Hide error message."""
+        if hasattr(self, 'error_frame'):
+            self.error_frame.grid_forget()
 
     def _apply_filters(self):
         """Apply search and filter to ports list."""
@@ -160,6 +202,10 @@ class PortListView(ctk.CTkFrame):
         for widget in self.list_frame.winfo_children():
             widget.destroy()
 
+        # Reset row tracking
+        self.row_frames = {}
+        self.selected_row_frame = None
+
         if not self.filtered_ports:
             self.empty_label = ctk.CTkLabel(
                 self.list_frame,
@@ -185,27 +231,33 @@ class PortListView(ctk.CTkFrame):
         row_frame = ctk.CTkFrame(self.list_frame)
         row_frame.grid(row=index, column=0, sticky="ew", pady=2)
         row_frame.grid_columnconfigure((0, 1, 2, 3, 4), weight=1)
-        row_frame.bind("<Button-1>", lambda e, p=port: self._on_row_click(p))
+
+        # Store reference to row frame for selection highlighting
+        self.row_frames[index] = row_frame
+
+        # Bind click event to the frame
+        click_handler = lambda e, p=port, rf=row_frame: self._on_row_click(p, rf)
+        row_frame.bind("<Button-1>", click_handler)
 
         # Port number
-        ctk.CTkLabel(row_frame, text=str(port.get("port", ""))).grid(
-            row=0, column=0, padx=10, pady=5, sticky="w"
-        )
+        port_label = ctk.CTkLabel(row_frame, text=str(port.get("port", "")))
+        port_label.grid(row=0, column=0, padx=10, pady=5, sticky="w")
+        port_label.bind("<Button-1>", click_handler)
 
         # Protocol
-        ctk.CTkLabel(row_frame, text=port.get("protocol", "")).grid(
-            row=0, column=1, padx=10, pady=5, sticky="w"
-        )
+        protocol_label = ctk.CTkLabel(row_frame, text=port.get("protocol", ""))
+        protocol_label.grid(row=0, column=1, padx=10, pady=5, sticky="w")
+        protocol_label.bind("<Button-1>", click_handler)
 
         # Process name
-        ctk.CTkLabel(row_frame, text=port.get("process", "")).grid(
-            row=0, column=2, padx=10, pady=5, sticky="w"
-        )
+        process_label = ctk.CTkLabel(row_frame, text=port.get("process", ""))
+        process_label.grid(row=0, column=2, padx=10, pady=5, sticky="w")
+        process_label.bind("<Button-1>", click_handler)
 
         # PID
-        ctk.CTkLabel(row_frame, text=str(port.get("pid", ""))).grid(
-            row=0, column=3, padx=10, pady=5, sticky="w"
-        )
+        pid_label = ctk.CTkLabel(row_frame, text=str(port.get("pid", "")))
+        pid_label.grid(row=0, column=3, padx=10, pady=5, sticky="w")
+        pid_label.bind("<Button-1>", click_handler)
 
         # Status indicator
         status_label = ctk.CTkLabel(
@@ -214,11 +266,23 @@ class PortListView(ctk.CTkFrame):
             text_color=colors.get(risk, "#FFFFFF"),
         )
         status_label.grid(row=0, column=4, padx=10, pady=5, sticky="w")
+        status_label.bind("<Button-1>", click_handler)
 
-    def _on_row_click(self, port: Dict[str, Any]):
+    def _on_row_click(self, port: Dict[str, Any], row_frame: ctk.CTkFrame):
         """Handle row click."""
         self.selected_port = port
         self.release_btn.configure(state="normal")
+
+        # Visual highlight: reset previous selection
+        if self.selected_row_frame is not None:
+            # Reset to default background color (transparent)
+            self.selected_row_frame.configure(fg_color="transparent")
+
+        # Highlight the new selected row
+        # Use a distinct highlight color that works in both light and dark mode
+        highlight_color = "#2196F3"  # Blue primary color from design system
+        row_frame.configure(fg_color=highlight_color)
+        self.selected_row_frame = row_frame
 
         if self.on_command:
             from ..utils.platform import get_kill_command

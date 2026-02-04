@@ -197,3 +197,106 @@ class WarningDialog(ctk.CTkToplevel):
         if self.on_cancel:
             self.on_cancel()
         self.destroy()
+
+
+class ErrorDialog(ctk.CTkToplevel):
+    """Dialog for displaying error messages with retry option."""
+
+    def __init__(
+        self,
+        parent,
+        title: str = "Error",
+        message: str = "An error occurred.",
+        error_details: str = "",
+        on_retry: Optional[Callable[[], None]] = None,
+        on_close: Optional[Callable[[], None]] = None,
+        **kwargs
+    ):
+        """Initialize the error dialog."""
+        super().__init__(parent, **kwargs)
+
+        self.on_retry = on_retry
+        self.on_close = on_close
+
+        self.title(title)
+        self.geometry("450x220")
+        self.resizable(False, False)
+
+        # Center the dialog
+        self.transient(parent)
+        self.grab_set()
+
+        self._setup_ui(message, error_details)
+
+    def _setup_ui(self, message: str, error_details: str):
+        """Set up the dialog UI."""
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+
+        # Message frame
+        msg_frame = ctk.CTkFrame(self)
+        msg_frame.grid(row=0, column=0, sticky="nsew", padx=20, pady=20)
+        msg_frame.grid_columnconfigure(0, weight=1)
+
+        # Error icon/indicator
+        error_label = ctk.CTkLabel(
+            msg_frame,
+            text="ERROR",
+            font=ctk.CTkFont(size=18, weight="bold"),
+            text_color="#F44336",
+        )
+        error_label.grid(row=0, column=0, pady=10)
+
+        # Message
+        msg_label = ctk.CTkLabel(
+            msg_frame,
+            text=message,
+            font=ctk.CTkFont(size=14),
+            wraplength=400,
+        )
+        msg_label.grid(row=1, column=0, pady=5)
+
+        if error_details:
+            details_label = ctk.CTkLabel(
+                msg_frame,
+                text=error_details,
+                font=ctk.CTkFont(size=11),
+                text_color="#888888",
+                wraplength=400,
+            )
+            details_label.grid(row=2, column=0, pady=5)
+
+        # Buttons frame
+        btn_frame = ctk.CTkFrame(msg_frame, fg_color="transparent")
+        btn_frame.grid(row=3, column=0, pady=15)
+
+        close_btn = ctk.CTkButton(
+            btn_frame,
+            text="Close",
+            command=self._on_close,
+            width=100,
+        )
+        close_btn.grid(row=0, column=0, padx=10)
+
+        if self.on_retry:
+            retry_btn = ctk.CTkButton(
+                btn_frame,
+                text="Retry",
+                command=self._on_retry,
+                width=100,
+                fg_color="#2196F3",
+                hover_color="#1976D2",
+            )
+            retry_btn.grid(row=0, column=1, padx=10)
+
+    def _on_retry(self):
+        """Handle retry button click."""
+        if self.on_retry:
+            self.on_retry()
+        self.destroy()
+
+    def _on_close(self):
+        """Handle close button click."""
+        if self.on_close:
+            self.on_close()
+        self.destroy()

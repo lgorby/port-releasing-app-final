@@ -3,7 +3,7 @@ Dashboard View - Displays port statistics and summary information.
 """
 
 import customtkinter as ctk
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
     from ..services.port_scanner import PortScanner
@@ -23,8 +23,10 @@ class DashboardView(ctk.CTkFrame):
         """Initialize the dashboard view."""
         super().__init__(parent, **kwargs)
 
+        self.parent = parent
         self.port_scanner = port_scanner
         self.classifier = classifier
+        self.error_dialog: Optional["ErrorDialog"] = None
 
         self._setup_ui()
         self.refresh()
@@ -105,9 +107,16 @@ class DashboardView(ctk.CTkFrame):
     def refresh(self):
         """Refresh the dashboard data."""
         self._show_loading()
+        self._hide_error()
 
-        # Scan ports
-        ports = self.port_scanner.scan()
+        # Scan ports with error handling
+        ports, error = self.port_scanner.scan_with_error()
+
+        # Handle any errors that occurred
+        if error:
+            self._show_error(error.message)
+        else:
+            self._hide_error()
 
         # Classify ports
         stats = {"safe": 0, "caution": 0, "critical": 0}
@@ -131,3 +140,49 @@ class DashboardView(ctk.CTkFrame):
     def _hide_loading(self):
         """Hide loading indicator."""
         self.loading_label.grid_forget()
+
+    def _show_error(self, message: str):
+        """Show error message in the dashboard."""
+        if not hasattr(self, 'error_frame'):
+            self.error_frame = ctk.CTkFrame(self, fg_color="#FFEBEE")
+            self.error_label = ctk.CTkLabel(
+                self.error_frame,
+                text="",
+                font=ctk.CTkFont(size=12),
+                text_color="#F44336",
+                wraplength=400,
+            )
+            self.error_label.grid(row=0, column=0, padx=10, pady=5)
+
+            self.retry_btn = ctk.CTkButton(
+                self.error_frame,
+                text="Retry",
+                command=self.refresh,
+                width=80,
+                height=28,
+                fg_color="#2196F3",
+            )
+            self.retry_btn.grid(row=0, column=1, padx=10, pady=5)
+
+        self.error_label.configure(text=message)
+        self.error_frame.grid(row=3, column=0, sticky="ew", padx=20, pady=10)
+
+    def _hide_error(self):
+        """Hide error message."""
+        if hasattr(self, 'error_frame'):
+            self.error_frame.grid_forget()
+
+    def show_error_dialog(self, message: str, details: str = ""):
+        """Show an error dialog with retry option."""
+        from ..components.dialogs import ErrorDialog
+
+        # Get the root window
+        root = self.winfo_toplevel()
+
+        self.error_dialog = ErrorDialog(
+            root,
+            title="Scan Error",
+            message=message,
+            error_details=details,
+            on_retry=self.refresh,
+        )
