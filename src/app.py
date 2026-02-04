@@ -122,18 +122,22 @@ class PortManagerApp:
                 self.content_frame,
                 port_scanner=self.port_scanner,
                 classifier=self.classifier,
+                on_process_click=self._navigate_to_process,
             )
 
         self.dashboard_view.grid(row=0, column=0, sticky="nsew")
         self.current_view = "dashboard"
         self.navbar.set_active("dashboard")
 
-    def show_port_list(self):
-        """Show the port list view."""
-        if self.current_view == "port_list":
-            return
+    def show_port_list(self, filter_process: Optional[str] = None):
+        """Show the port list view.
 
-        self._hide_current_view()
+        Args:
+            filter_process: Optional process name to filter by
+        """
+        # Always navigate even if already on port list (to apply new filter)
+        if self.current_view != "port_list":
+            self._hide_current_view()
 
         if self.port_list_view is None:
             self.port_list_view = PortListView(
@@ -146,6 +150,19 @@ class PortManagerApp:
         self.port_list_view.grid(row=0, column=0, sticky="nsew")
         self.current_view = "port_list"
         self.navbar.set_active("port_list")
+
+        # Apply process filter if provided
+        if filter_process:
+            self.port_list_view.search_var.set(filter_process)
+            self.port_list_view._apply_filters()
+
+    def _navigate_to_process(self, process_name: str):
+        """Navigate to port list filtered by the given process name.
+
+        Args:
+            process_name: Name of the process to filter by
+        """
+        self.show_port_list(filter_process=process_name)
 
     def _hide_current_view(self):
         """Hide the current view."""
