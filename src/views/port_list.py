@@ -10,23 +10,24 @@ if TYPE_CHECKING:
     from ..services.classifier import PortClassifier
     from ..services.vulnerability_db import VulnerabilityDatabase
     from ..services.custom_categories import CustomCategoriesService
+    from ..services.favorites import FavoritesService
 
 
 class PortListView(ctk.CTkFrame):
     """Port list view showing all active ports with search and filter."""
 
-    # Column configuration for consistent alignment
+    # Column configuration for consistent alignment (with star column for favorites)
     COLUMN_CONFIG = {
-        "headers": ["Port", "Protocol", "Process", "PID", "Conns", "Status"],
-        "weights": [1, 1, 3, 1, 1, 1],  # Process column gets more weight for long names
-        "minwidths": [70, 80, 200, 70, 50, 80],  # Minimum widths for each column
+        "headers": ["", "Port", "Protocol", "Process", "PID", "Conns", "Status"],
+        "weights": [0, 1, 1, 3, 1, 1, 1],  # Process column gets more weight for long names
+        "minwidths": [30, 70, 80, 200, 70, 50, 80],  # First column for star icon
     }
 
     # Column config for grouped view (without Process column as it's in the group header)
     GROUPED_COLUMN_CONFIG = {
-        "headers": ["", "Port", "Protocol", "PID", "Conns", "Status"],
-        "weights": [0, 1, 1, 1, 1, 1],  # First column for expand indicator
-        "minwidths": [30, 70, 80, 70, 50, 80],
+        "headers": ["", "", "Port", "Protocol", "PID", "Conns", "Status"],
+        "weights": [0, 0, 1, 1, 1, 1, 1],  # First two columns for star and expand indicator
+        "minwidths": [30, 30, 70, 80, 70, 50, 80],
     }
 
     def __init__(
@@ -36,6 +37,7 @@ class PortListView(ctk.CTkFrame):
         classifier: "PortClassifier",
         vulnerability_db: "VulnerabilityDatabase" = None,
         custom_categories: "CustomCategoriesService" = None,
+        favorites_service: "FavoritesService" = None,
         on_command: Optional[Callable[[str], None]] = None,
         **kwargs
     ):
@@ -46,6 +48,7 @@ class PortListView(ctk.CTkFrame):
         self.classifier = classifier
         self.vulnerability_db = vulnerability_db
         self.custom_categories = custom_categories
+        self.favorites_service = favorites_service
         self.on_command = on_command
 
         self.ports: List[Dict[str, Any]] = []
@@ -147,6 +150,17 @@ class PortListView(ctk.CTkFrame):
         )
         self.manage_categories_btn.grid(row=0, column=5, padx=(0, 5), pady=5)
 
+        # Favorites filter
+        self.favorites_filter_var = ctk.StringVar(value="All Ports")
+        self.favorites_filter_menu = ctk.CTkOptionMenu(
+            self.filter_frame,
+            values=["All Ports", "Favorites Only", "Non-Favorites"],
+            variable=self.favorites_filter_var,
+            command=self._on_filter_change,
+            width=120,
+        )
+        self.favorites_filter_menu.grid(row=0, column=6, padx=5, pady=5)
+
         # Clear filters button
         self.clear_btn = ctk.CTkButton(
             self.filter_frame,
@@ -154,7 +168,7 @@ class PortListView(ctk.CTkFrame):
             command=self._clear_filters,
             width=100,
         )
-        self.clear_btn.grid(row=0, column=6, padx=5, pady=5)
+        self.clear_btn.grid(row=0, column=7, padx=5, pady=5)
 
         # View mode toggle (Flat / Grouped)
         self.view_mode_var = ctk.StringVar(value="Flat")
@@ -165,7 +179,7 @@ class PortListView(ctk.CTkFrame):
             command=self._on_view_mode_change,
             width=90,
         )
-        self.view_mode_menu.grid(row=0, column=7, padx=5, pady=5)
+        self.view_mode_menu.grid(row=0, column=8, padx=5, pady=5)
 
         # Expand/Collapse All button (only visible in grouped mode)
         self.expand_collapse_btn = ctk.CTkButton(
@@ -175,7 +189,7 @@ class PortListView(ctk.CTkFrame):
             width=90,
         )
         # Initially hidden, shown only in grouped mode
-        self.expand_collapse_btn.grid(row=0, column=8, padx=5, pady=5)
+        self.expand_collapse_btn.grid(row=0, column=9, padx=5, pady=5)
         self.expand_collapse_btn.grid_remove()
 
         # Result count
@@ -184,7 +198,7 @@ class PortListView(ctk.CTkFrame):
             text="0 ports found",
             font=ctk.CTkFont(size=12),
         )
-        self.count_label.grid(row=0, column=9, padx=10, pady=5)
+        self.count_label.grid(row=0, column=10, padx=10, pady=5)
 
         # Table headers
         self.headers_frame = ctk.CTkFrame(self)
@@ -339,28 +353,42 @@ class PortListView(ctk.CTkFrame):
                     label.configure(text=header)
 
     def _sort_ports(self):
-        """Sort the filtered_ports based on current sort settings."""
-        if not self.sort_column:
-            return
+        """Sort the filtered_ports based on current sort settings.
 
-        key = self.header_to_key.get(self.sort_column)
-        if not key:
-            return
+        Favorites are always sorted to the top, followed by regular sort order.
+        """
+        # Get favorite ports for sorting
+        favorite_ports = set()
+        if self.favorites_service:
+            favorite_ports = self.favorites_service.get_favorite_port_numbers()
+
+        key = self.header_to_key.get(self.sort_column) if self.sort_column else None
 
         def get_sort_value(port):
+            # Primary sort: favorites first (0 for favorites, 1 for non-favorites)
+            port_num = port.get("port", 0)
+            is_fav = 0 if port_num in favorite_ports else 1
+
+            # Secondary sort: by column if specified
             if key == "_risk":
                 # Sort by risk level: safe < caution < critical
                 risk = self.classifier.classify(port)
                 risk_order = {"safe": 0, "caution": 1, "critical": 2}
-                return risk_order.get(risk, 0)
-            elif key == "port" or key == "pid" or key == "connection_count":
+                secondary = risk_order.get(risk, 0)
+            elif key in ("port", "pid", "connection_count"):
                 # Numeric sorting
-                return port.get(key, 0)
-            else:
+                secondary = port.get(key, 0)
+            elif key:
                 # String sorting (case-insensitive)
-                return str(port.get(key, "")).lower()
+                secondary = str(port.get(key, "")).lower()
+            else:
+                # Default: sort by port number
+                secondary = port_num
 
-        self.filtered_ports.sort(key=get_sort_value, reverse=not self.sort_ascending)
+            return (is_fav, secondary)
+
+        reverse = not self.sort_ascending if self.sort_column else False
+        self.filtered_ports.sort(key=get_sort_value, reverse=reverse)
 
     def refresh(self):
         """Refresh the port list."""
@@ -451,6 +479,12 @@ class PortListView(ctk.CTkFrame):
         interface = self.interface_var.get()
         time_filter = self.time_filter_var.get()
         category_filter = self.category_var.get()
+        favorites_filter = self.favorites_filter_var.get()
+
+        # Get favorite port numbers for filtering
+        favorite_ports = set()
+        if self.favorites_service:
+            favorite_ports = self.favorites_service.get_favorite_port_numbers()
 
         # Calculate time cutoff for time-based filter
         current_time = time.time()
@@ -474,6 +508,16 @@ class PortListView(ctk.CTkFrame):
 
         self.filtered_ports = []
         for port in self.ports:
+            port_num = port.get("port", 0)
+
+            # Favorites filter
+            if favorites_filter == "Favorites Only":
+                if port_num not in favorite_ports:
+                    continue
+            elif favorites_filter == "Non-Favorites":
+                if port_num in favorite_ports:
+                    continue
+
             # Protocol filter
             if protocol != "All" and port.get("protocol", "").upper() != protocol:
                 continue
@@ -902,6 +946,12 @@ class PortListView(ctk.CTkFrame):
         if self.custom_categories:
             custom_category = self.custom_categories.get_primary_category(port)
 
+        # Check if port is a favorite
+        port_num = port.get("port", 0)
+        is_favorite = False
+        if self.favorites_service:
+            is_favorite = self.favorites_service.is_favorite(port_num)
+
         colors = {
             "safe": "#4CAF50",
             "caution": "#FF9800",
@@ -933,10 +983,25 @@ class PortListView(ctk.CTkFrame):
         right_click_handler = lambda e, idx=index, p=port, rf=row_frame: self._on_row_right_click(e, idx, p, rf)
         row_frame.bind("<Button-3>", right_click_handler)
 
-        # Port number with tooltip showing description
-        port_num = port.get("port", "")
-        port_label = ctk.CTkLabel(row_frame, text=str(port_num), width=minwidths[0], anchor="w")
-        port_label.grid(row=0, column=0, padx=5, pady=5, sticky="ew")
+        # Favorite star icon (column 0)
+        star_icon = "★" if is_favorite else "☆"
+        star_color = ("#FFD700", "#FFC107") if is_favorite else ("#808080", "#A0A0A0")  # Gold when favorite, gray otherwise
+        star_label = ctk.CTkLabel(
+            row_frame,
+            text=star_icon,
+            width=minwidths[0],
+            anchor="center",
+            cursor="hand2",
+            text_color=star_color,
+            font=ctk.CTkFont(size=16),
+        )
+        star_label.grid(row=0, column=0, padx=2, pady=5, sticky="ew")
+        star_label.bind("<Button-1>", lambda e, pn=port_num: self._toggle_favorite(pn))
+        Tooltip(star_label, "Click to toggle favorite" if not is_favorite else "Click to remove from favorites")
+
+        # Port number with tooltip showing description (column 1)
+        port_label = ctk.CTkLabel(row_frame, text=str(port_num), width=minwidths[1], anchor="w")
+        port_label.grid(row=0, column=1, padx=5, pady=5, sticky="ew")
         port_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
         port_label.bind("<Button-3>", right_click_handler)
 
@@ -945,15 +1010,15 @@ class PortListView(ctk.CTkFrame):
         if port_description:
             Tooltip(port_label, f"Port {port_num}: {port_description}")
 
-        # Protocol
-        protocol_label = ctk.CTkLabel(row_frame, text=port.get("protocol", ""), width=minwidths[1], anchor="w")
-        protocol_label.grid(row=0, column=1, padx=5, pady=5, sticky="ew")
+        # Protocol (column 2)
+        protocol_label = ctk.CTkLabel(row_frame, text=port.get("protocol", ""), width=minwidths[2], anchor="w")
+        protocol_label.grid(row=0, column=2, padx=5, pady=5, sticky="ew")
         protocol_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
         protocol_label.bind("<Button-3>", right_click_handler)
 
-        # Process name with tooltip showing full path - use a frame for process + category badge
+        # Process name with tooltip showing full path - use a frame for process + category badge (column 3)
         process_frame = ctk.CTkFrame(row_frame, fg_color="transparent")
-        process_frame.grid(row=0, column=2, padx=5, pady=5, sticky="ew")
+        process_frame.grid(row=0, column=3, padx=5, pady=5, sticky="ew")
         process_frame.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
         process_frame.bind("<Button-3>", right_click_handler)
 
@@ -981,13 +1046,13 @@ class PortListView(ctk.CTkFrame):
         if process_path:
             Tooltip(process_label, f"Path: {process_path}")
 
-        # PID
-        pid_label = ctk.CTkLabel(row_frame, text=str(port.get("pid", "")), width=minwidths[3], anchor="w")
-        pid_label.grid(row=0, column=3, padx=5, pady=5, sticky="ew")
+        # PID (column 4)
+        pid_label = ctk.CTkLabel(row_frame, text=str(port.get("pid", "")), width=minwidths[4], anchor="w")
+        pid_label.grid(row=0, column=4, padx=5, pady=5, sticky="ew")
         pid_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
         pid_label.bind("<Button-3>", right_click_handler)
 
-        # Connection count with clickable expand button
+        # Connection count with clickable expand button (column 5)
         connection_count = port.get("connection_count", 1)
         established_count = port.get("established_count", 0)
 
@@ -999,12 +1064,12 @@ class PortListView(ctk.CTkFrame):
         conn_label = ctk.CTkLabel(
             row_frame,
             text=conn_text,
-            width=minwidths[4],
+            width=minwidths[5],
             anchor="w",
             cursor="hand2" if connection_count > 0 else "",
             text_color=("#2196F3", "#64B5F6") if connection_count > 1 else None,
         )
-        conn_label.grid(row=0, column=4, padx=5, pady=5, sticky="ew")
+        conn_label.grid(row=0, column=5, padx=5, pady=5, sticky="ew")
         conn_label.bind("<Button-1>", lambda e, p=port: self._show_connection_details(e, p))
         conn_label.bind("<Button-3>", right_click_handler)
 
@@ -1040,11 +1105,11 @@ class PortListView(ctk.CTkFrame):
             row_frame,
             text=status_text,
             text_color=status_color,
-            width=minwidths[5],
+            width=minwidths[6],
             anchor="w",
             cursor="hand2" if has_vulnerabilities else "",
         )
-        status_label.grid(row=0, column=5, padx=5, pady=5, sticky="ew")
+        status_label.grid(row=0, column=6, padx=5, pady=5, sticky="ew")
         status_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
         status_label.bind("<Button-3>", right_click_handler)
 
@@ -1268,6 +1333,33 @@ class PortListView(ctk.CTkFrame):
 
         return "break"  # Prevent default Ctrl+A behavior (select all text)
 
+    def _toggle_favorite(self, port_num: int):
+        """Toggle favorite status for a port.
+
+        Args:
+            port_num: Port number to toggle favorite status
+        """
+        if not self.favorites_service:
+            return
+
+        # Toggle the favorite status
+        is_now_favorite = self.favorites_service.toggle_favorite(port_num)
+
+        # Refresh the display to update star icons
+        self._update_list()
+
+        # Show brief feedback via window title
+        try:
+            root = self.winfo_toplevel()
+            original_title = root.title()
+            if is_now_favorite:
+                root.title(f"★ Added port {port_num} to favorites")
+            else:
+                root.title(f"☆ Removed port {port_num} from favorites")
+            root.after(1500, lambda: root.title(original_title))
+        except Exception:
+            pass
+
     def _on_row_right_click(self, event, index: int, port: Dict[str, Any], row_frame: ctk.CTkFrame):
         """Handle right-click on a row to show context menu.
 
@@ -1311,6 +1403,25 @@ class PortListView(ctk.CTkFrame):
 
         # Create context menu
         context_menu = tk.Menu(self.winfo_toplevel(), tearoff=0)
+
+        # === FAVORITES SECTION ===
+        # Check if port is already a favorite
+        is_favorite = False
+        if self.favorites_service:
+            is_favorite = self.favorites_service.is_favorite(port_num)
+
+        if is_favorite:
+            context_menu.add_command(
+                label=f"★ Remove from Favorites",
+                command=lambda pn=port_num: self._toggle_favorite(pn)
+            )
+        else:
+            context_menu.add_command(
+                label=f"☆ Add to Favorites",
+                command=lambda pn=port_num: self._toggle_favorite(pn)
+            )
+
+        context_menu.add_separator()
 
         # === QUICK ACTIONS SECTION ===
         # Release Port(s) option - works with multi-selection
@@ -1877,6 +1988,7 @@ class PortListView(ctk.CTkFrame):
         self.interface_var.set("All")
         self.time_filter_var.set("All time")
         self.category_var.set("All Categories")
+        self.favorites_filter_var.set("All Ports")
         self._apply_filters()
 
     def _copy_to_clipboard(self, text: str):

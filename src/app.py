@@ -16,6 +16,7 @@ from .services.anomaly_detector import AnomalyDetector
 from .services.security_score import SecurityScore
 from .services.vulnerability_db import VulnerabilityDatabase
 from .services.custom_categories import CustomCategoriesService
+from .services.favorites import FavoritesService
 
 
 class PortManagerApp:
@@ -40,6 +41,7 @@ class PortManagerApp:
         self.anomaly_detector = AnomalyDetector()
         self.security_score = SecurityScore(classifier=self.classifier)
         self.custom_categories = CustomCategoriesService()
+        self.favorites_service = FavoritesService()
 
         # Current view
         self.current_view: Optional[str] = None
@@ -161,6 +163,7 @@ class PortManagerApp:
                 classifier=self.classifier,
                 vulnerability_db=self.vulnerability_db,
                 custom_categories=self.custom_categories,
+                favorites_service=self.favorites_service,
                 on_command=self._add_command_to_history,
             )
 
