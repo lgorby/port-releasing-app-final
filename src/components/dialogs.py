@@ -6,6 +6,132 @@ import customtkinter as ctk
 from typing import Callable, Optional
 
 
+class ResizableDivider(ctk.CTkFrame):
+    """A draggable divider for resizing panels."""
+
+    def __init__(
+        self,
+        parent,
+        on_resize: Optional[Callable[[int], None]] = None,
+        min_panel_width: int = 200,
+        max_panel_width: int = 600,
+        initial_width: int = 300,
+        **kwargs
+    ):
+        """
+        Initialize the resizable divider.
+
+        Args:
+            parent: Parent widget
+            on_resize: Callback when resize happens, passes new panel width
+            min_panel_width: Minimum width of the panel being resized
+            max_panel_width: Maximum width of the panel being resized
+            initial_width: Initial width of the panel
+        """
+        super().__init__(parent, width=8, cursor="sb_h_double_arrow", **kwargs)
+
+        self.on_resize = on_resize
+        self.min_panel_width = min_panel_width
+        self.max_panel_width = max_panel_width
+        self.panel_width = initial_width
+        self.dragging = False
+        self.start_x = 0
+        self.start_width = initial_width
+
+        self._setup_ui()
+        self._bind_events()
+
+    def _setup_ui(self):
+        """Set up the divider UI with a visible drag handle."""
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+
+        # Create a visible drag handle in the center - more visible size
+        self.handle_frame = ctk.CTkFrame(
+            self,
+            width=6,
+            height=60,
+            corner_radius=3,
+            fg_color=("#BBBBBB", "#555555"),  # Light/dark mode colors - more visible
+        )
+        self.handle_frame.place(relx=0.5, rely=0.5, anchor="center")
+
+        # Add grip dots/lines for visual indication - 5 dots for better visibility
+        for i in range(5):
+            dot = ctk.CTkFrame(
+                self.handle_frame,
+                width=4,
+                height=4,
+                corner_radius=2,
+                fg_color=("#777777", "#888888"),
+            )
+            dot.place(relx=0.5, rely=0.15 + i * 0.175, anchor="center")
+
+    def _bind_events(self):
+        """Bind mouse events for dragging."""
+        self.bind("<ButtonPress-1>", self._on_press)
+        self.bind("<B1-Motion>", self._on_drag)
+        self.bind("<ButtonRelease-1>", self._on_release)
+        self.bind("<Enter>", self._on_enter)
+        self.bind("<Leave>", self._on_leave)
+
+        # Also bind to handle frame
+        self.handle_frame.bind("<ButtonPress-1>", self._on_press)
+        self.handle_frame.bind("<B1-Motion>", self._on_drag)
+        self.handle_frame.bind("<ButtonRelease-1>", self._on_release)
+
+    def _on_enter(self, event=None):
+        """Highlight handle on hover."""
+        self.handle_frame.configure(fg_color=("#2196F3", "#64B5F6"))  # Blue highlight on hover
+
+    def _on_leave(self, event=None):
+        """Reset handle on leave."""
+        if not self.dragging:
+            self.handle_frame.configure(fg_color=("#BBBBBB", "#555555"))
+
+    def _on_press(self, event):
+        """Handle mouse press to start dragging."""
+        self.dragging = True
+        self.start_x = event.x_root
+        self.start_width = self.panel_width
+        self.handle_frame.configure(fg_color=("#1976D2", "#42A5F5"))  # Darker blue when pressed
+
+    def _on_drag(self, event):
+        """Handle mouse drag to resize."""
+        if not self.dragging:
+            return
+
+        # Calculate delta (negative because we're dragging left to increase panel width)
+        delta = self.start_x - event.x_root
+
+        # Calculate new width
+        new_width = self.start_width + delta
+
+        # Apply constraints
+        new_width = max(self.min_panel_width, min(self.max_panel_width, new_width))
+
+        if new_width != self.panel_width:
+            self.panel_width = new_width
+            if self.on_resize:
+                self.on_resize(new_width)
+
+    def _on_release(self, event):
+        """Handle mouse release to stop dragging."""
+        self.dragging = False
+        self.handle_frame.configure(fg_color=("#BBBBBB", "#555555"))
+
+    def get_panel_width(self) -> int:
+        """Get the current panel width."""
+        return self.panel_width
+
+    def set_panel_width(self, width: int):
+        """Set the panel width."""
+        width = max(self.min_panel_width, min(self.max_panel_width, width))
+        self.panel_width = width
+        if self.on_resize:
+            self.on_resize(width)
+
+
 class Tooltip:
     """Simple tooltip widget for CustomTkinter."""
 
@@ -369,6 +495,107 @@ class ErrorDialog(ctk.CTkToplevel):
 
     def _on_close(self):
         """Handle close button click."""
+        if self.on_close:
+            self.on_close()
+        self.destroy()
+
+
+class SuccessDialog(ctk.CTkToplevel):
+    """Dialog for displaying success messages."""
+
+    def __init__(
+        self,
+        parent,
+        title: str = "Success",
+        message: str = "Operation completed successfully.",
+        details: str = "",
+        on_close: Optional[Callable[[], None]] = None,
+        auto_close_ms: Optional[int] = None,
+        **kwargs
+    ):
+        """Initialize the success dialog.
+
+        Args:
+            parent: Parent widget
+            title: Dialog title
+            message: Main success message
+            details: Additional details to display
+            on_close: Callback when dialog closes
+            auto_close_ms: Auto-close after this many milliseconds (optional)
+        """
+        super().__init__(parent, **kwargs)
+
+        self.on_close = on_close
+        self.auto_close_ms = auto_close_ms
+
+        self.title(title)
+        self.geometry("400x180")
+        self.resizable(False, False)
+
+        # Center the dialog
+        self.transient(parent)
+        self.grab_set()
+
+        self._setup_ui(message, details)
+
+        # Schedule auto-close if specified
+        if self.auto_close_ms:
+            self.after(self.auto_close_ms, self._on_close)
+
+    def _setup_ui(self, message: str, details: str):
+        """Set up the dialog UI."""
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+
+        # Message frame
+        msg_frame = ctk.CTkFrame(self)
+        msg_frame.grid(row=0, column=0, sticky="nsew", padx=20, pady=20)
+        msg_frame.grid_columnconfigure(0, weight=1)
+
+        # Success icon/indicator
+        success_label = ctk.CTkLabel(
+            msg_frame,
+            text="✓ SUCCESS",
+            font=ctk.CTkFont(size=18, weight="bold"),
+            text_color="#4CAF50",
+        )
+        success_label.grid(row=0, column=0, pady=10)
+
+        # Message
+        msg_label = ctk.CTkLabel(
+            msg_frame,
+            text=message,
+            font=ctk.CTkFont(size=14),
+            wraplength=350,
+        )
+        msg_label.grid(row=1, column=0, pady=5)
+
+        if details:
+            details_label = ctk.CTkLabel(
+                msg_frame,
+                text=details,
+                font=ctk.CTkFont(size=11),
+                text_color="#888888",
+                wraplength=350,
+            )
+            details_label.grid(row=2, column=0, pady=5)
+
+        # Buttons frame
+        btn_frame = ctk.CTkFrame(msg_frame, fg_color="transparent")
+        btn_frame.grid(row=3, column=0, pady=10)
+
+        ok_btn = ctk.CTkButton(
+            btn_frame,
+            text="OK",
+            command=self._on_close,
+            width=100,
+            fg_color="#4CAF50",
+            hover_color="#388E3C",
+        )
+        ok_btn.grid(row=0, column=0, padx=10)
+
+    def _on_close(self):
+        """Handle close/OK button click."""
         if self.on_close:
             self.on_close()
         self.destroy()

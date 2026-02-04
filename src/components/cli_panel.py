@@ -20,6 +20,7 @@ class CLIPanel(ctk.CTkFrame):
         """Initialize the CLI panel."""
         super().__init__(parent, width=width, **kwargs)
 
+        self.panel_width = width
         self.on_copy = on_copy
         self.on_clear = on_clear
         self.current_command: str = ""
@@ -132,3 +133,20 @@ class CLIPanel(ctk.CTkFrame):
         if self.on_clear:
             self.on_clear()
         self.clear_history()
+
+    def update_width(self, new_width: int):
+        """Update the panel width and adjust content wraplength."""
+        self.panel_width = new_width
+        self.configure(width=new_width)
+
+        # Calculate wraplength based on width (accounting for padding and button)
+        wraplength = max(100, new_width - 100)  # Leave room for copy button and padding
+        history_wraplength = max(100, new_width - 60)  # History labels have less padding
+
+        # Update command label wraplength
+        self.command_label.configure(wraplength=wraplength)
+
+        # Update history labels wraplength
+        for widget in self.history_frame.winfo_children():
+            if isinstance(widget, ctk.CTkLabel):
+                widget.configure(wraplength=history_wraplength)

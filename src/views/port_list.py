@@ -430,9 +430,10 @@ class PortListView(ctk.CTkFrame):
             return
 
         from ..services.port_releaser import PortReleaser
-        from ..components.dialogs import ErrorDialog
+        from ..components.dialogs import ErrorDialog, SuccessDialog
 
         pid = self.selected_port.get("pid", 0)
+        port_num = self.selected_port.get("port", "")
         process_name = self.selected_port.get("process", "")
 
         # Create releaser and attempt primary method
@@ -449,6 +450,13 @@ class PortListView(ctk.CTkFrame):
                 self.on_command(cmd)
 
         if success:
+            # Show success dialog
+            SuccessDialog(
+                self.winfo_toplevel(),
+                title="Port Released",
+                message=f"Port {port_num} has been released successfully.",
+                details=f"Process '{process_name}' (PID: {pid}) was terminated.",
+            )
             # Refresh the list to show updated ports
             self.refresh()
             # Clear selection since port may be gone

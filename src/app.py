@@ -9,6 +9,7 @@ from .views.dashboard import DashboardView
 from .views.port_list import PortListView
 from .components.cli_panel import CLIPanel
 from .components.navbar import NavigationBar
+from .components.dialogs import ResizableDivider
 from .services.port_scanner import PortScanner
 from .services.classifier import PortClassifier
 
@@ -46,11 +47,15 @@ class PortManagerApp:
 
     def _setup_ui(self):
         """Set up the main UI layout."""
-        # Configure grid
+        # CLI panel width settings
+        self.cli_panel_width = 300
+        self.cli_min_width = 200
+        self.cli_max_width = 600
+
+        # Configure grid for navbar
         self.root.grid_columnconfigure(0, weight=1)
-        self.root.grid_columnconfigure(1, weight=0)  # CLI panel fixed width
         self.root.grid_rowconfigure(0, weight=0)  # Navbar
-        self.root.grid_rowconfigure(1, weight=1)  # Main content
+        self.root.grid_rowconfigure(1, weight=1)  # Main content area
 
         # Create navigation bar
         self.navbar = NavigationBar(
@@ -60,26 +65,50 @@ class PortManagerApp:
             on_theme_toggle=self.toggle_theme,
             on_refresh=self.refresh_data,
         )
-        self.navbar.grid(row=0, column=0, columnspan=2, sticky="ew", padx=10, pady=5)
+        self.navbar.grid(row=0, column=0, sticky="ew", padx=10, pady=5)
+
+        # Create container for main content + divider + CLI panel
+        self.main_container = ctk.CTkFrame(self.root, fg_color="transparent")
+        self.main_container.grid(row=1, column=0, sticky="nsew", padx=10, pady=(0, 10))
+        self.main_container.grid_columnconfigure(0, weight=1)  # Content frame expands
+        self.main_container.grid_columnconfigure(1, weight=0)  # Divider fixed
+        self.main_container.grid_columnconfigure(2, weight=0)  # CLI panel fixed
+        self.main_container.grid_rowconfigure(0, weight=1)
 
         # Create main content frame
-        self.content_frame = ctk.CTkFrame(self.root)
-        self.content_frame.grid(row=1, column=0, sticky="nsew", padx=(10, 5), pady=10)
+        self.content_frame = ctk.CTkFrame(self.main_container)
+        self.content_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 0), pady=0)
         self.content_frame.grid_columnconfigure(0, weight=1)
         self.content_frame.grid_rowconfigure(0, weight=1)
 
+        # Create resizable divider
+        self.divider = ResizableDivider(
+            self.main_container,
+            on_resize=self._on_cli_panel_resize,
+            min_panel_width=self.cli_min_width,
+            max_panel_width=self.cli_max_width,
+            initial_width=self.cli_panel_width,
+        )
+        self.divider.grid(row=0, column=1, sticky="ns", padx=0, pady=0)
+
         # Create CLI panel
         self.cli_panel = CLIPanel(
-            self.root,
-            width=300,
+            self.main_container,
+            width=self.cli_panel_width,
             on_copy=self._on_command_copy,
             on_clear=self._clear_history,
         )
-        self.cli_panel.grid(row=1, column=1, sticky="ns", padx=(5, 10), pady=10)
+        self.cli_panel.grid(row=0, column=2, sticky="ns", padx=(0, 0), pady=0)
 
         # Initialize views (lazy loading)
         self.dashboard_view: Optional[DashboardView] = None
         self.port_list_view: Optional[PortListView] = None
+
+    def _on_cli_panel_resize(self, new_width: int):
+        """Handle CLI panel resize event."""
+        self.cli_panel_width = new_width
+        # Use the CLI panel's update_width method for proper content reflow
+        self.cli_panel.update_width(new_width)
 
     def show_dashboard(self):
         """Show the dashboard view."""
