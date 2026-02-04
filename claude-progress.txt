@@ -1177,3 +1177,67 @@ python test_platform_detection.py
 - Dark mode provides better contrast for risk colors
 - Risk colors use distinct hues (green ~120°, orange ~30°, red ~0°) for colorblind users
 - All changes committed to git
+
+## Session 18 - 2026-02-04
+
+### Features Completed:
+44. Feature #64: Port usage statistics - PASSED
+    - Added "Port Usage by Process" section to dashboard below summary cards
+    - Processes ranked by number of ports they have open (descending)
+    - Shows metrics: Process name, Ports count, Instances (PIDs), Visual usage bar
+    - Top 3 port-consuming processes highlighted in blue (#2196F3)
+    - Clicking on process name navigates to Port List filtered by that process
+    - Statistics update automatically when dashboard refreshes
+    - Works correctly with both few and many active processes
+    - Renders correctly in both light and dark themes
+    - Visual tests captured 4 screenshots showing all functionality
+    - All 12 unit tests pass
+
+### Current Status:
+- 61/78 features passing (78.2%)
+- Feature #64 verified and marked passing
+
+### Test Files Added:
+- test_feature_64_statistics.py - 12 unit tests for statistics feature
+- test_feature_64_visual.py - Visual tests with screenshots
+
+### Screenshots Added:
+- screenshots/feature_64_dashboard_dark.png - Dashboard with statistics (dark mode)
+- screenshots/feature_64_dashboard_light.png - Dashboard with statistics (light mode)
+- screenshots/feature_64_filtered_portlist.png - Port list filtered by process
+- screenshots/feature_64_after_refresh.png - Dashboard after refresh
+
+### Code Changes Made:
+
+**src/views/dashboard.py:**
+- Added on_process_click callback parameter for navigation
+- Added ports list storage for statistics
+- Added _create_statistics_section() method:
+  - Creates scrollable frame for process list
+  - Shows header row and process rows
+  - Limits display to top 10 processes
+- Added _update_statistics() method:
+  - Aggregates ports by process name using Counter
+  - Counts unique PIDs per process (instances)
+  - Sorts by port count descending
+- Added _create_process_row() method:
+  - Creates clickable process name labels
+  - Shows port count, instance count, and progress bar
+  - Highlights top 3 processes in blue
+  - Binds click event to navigation callback
+- Updated refresh() to call _update_statistics()
+
+**src/app.py:**
+- Added on_process_click callback when creating DashboardView
+- Modified show_port_list() to accept optional filter_process parameter
+- Added _navigate_to_process() method that calls show_port_list with filter
+
+### Technical Notes:
+- Statistics section uses CTkScrollableFrame for overflow handling
+- Process list shows max 10 entries + "X more" indicator
+- Top 3 processes use is_top flag for blue highlighting
+- Progress bars use CTkProgressBar scaled to max port count
+- Click navigation sets search_var and calls _apply_filters()
+- Tkinter cleanup warnings are harmless (occur during test teardown)
+- All changes committed to git
+
