@@ -915,3 +915,576 @@ class ForceKillWarningDialog(ctk.CTkToplevel):
         if self.on_cancel:
             self.on_cancel()
         self.destroy()
+
+
+class VulnerabilityDetailsDialog(ctk.CTkToplevel):
+    """Dialog for displaying detailed vulnerability information."""
+
+    def __init__(
+        self,
+        parent,
+        port_num: int,
+        process_name: str,
+        vulnerability_info: dict,
+        on_close: Optional[Callable[[], None]] = None,
+        **kwargs
+    ):
+        """Initialize the vulnerability details dialog.
+
+        Args:
+            parent: Parent widget
+            port_num: Port number
+            process_name: Process name
+            vulnerability_info: Dictionary with vulnerability summary from VulnerabilityDatabase
+            on_close: Callback when dialog is closed
+        """
+        super().__init__(parent, **kwargs)
+
+        self.port_num = port_num
+        self.process_name = process_name
+        self.vulnerability_info = vulnerability_info
+        self.on_close = on_close
+
+        self.title("Vulnerability Details")
+        self.geometry("600x500")
+        self.resizable(True, True)
+        self.minsize(500, 400)
+
+        # Center the dialog
+        self.transient(parent)
+        self.grab_set()
+
+        self._setup_ui()
+
+    def _setup_ui(self):
+        """Set up the dialog UI."""
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=1)
+
+        # Get severity info
+        highest_severity = self.vulnerability_info.get("highest_severity", "unknown")
+        severity_colors = {
+            "critical": ("#B71C1C", "#E53935"),  # Deep red
+            "high": ("#F44336", "#EF5350"),       # Red
+            "medium": ("#FF9800", "#FFA726"),     # Orange
+            "low": ("#FFC107", "#FFCA28"),        # Amber
+        }
+        bg_color, text_color = severity_colors.get(highest_severity, ("#9E9E9E", "#BDBDBD"))
+
+        # Header frame with severity indicator
+        header_frame = ctk.CTkFrame(self, fg_color=bg_color, corner_radius=0)
+        header_frame.grid(row=0, column=0, sticky="ew")
+        header_frame.grid_columnconfigure(0, weight=1)
+
+        # Severity header
+        severity_text = f"VULNERABILITY ALERT - {highest_severity.upper()}"
+        header_label = ctk.CTkLabel(
+            header_frame,
+            text=severity_text,
+            font=ctk.CTkFont(size=18, weight="bold"),
+            text_color="white",
+        )
+        header_label.grid(row=0, column=0, pady=15)
+
+        # Port/Process info
+        info_label = ctk.CTkLabel(
+            header_frame,
+            text=f"Port {self.port_num} - {self.process_name}",
+            font=ctk.CTkFont(size=14),
+            text_color="white",
+        )
+        info_label.grid(row=1, column=0, pady=(0, 15))
+
+        # Main content frame
+        content_frame = ctk.CTkFrame(self)
+        content_frame.grid(row=1, column=0, sticky="nsew", padx=20, pady=15)
+        content_frame.grid_columnconfigure(0, weight=1)
+        content_frame.grid_rowconfigure(0, weight=1)
+
+        # Scrollable frame for vulnerabilities
+        scroll_frame = ctk.CTkScrollableFrame(content_frame)
+        scroll_frame.grid(row=0, column=0, sticky="nsew", padx=5, pady=5)
+        scroll_frame.grid_columnconfigure(0, weight=1)
+
+        # Summary section
+        count = self.vulnerability_info.get("count", 0)
+        highest_cvss = self.vulnerability_info.get("highest_cvss", 0)
+
+        summary_frame = ctk.CTkFrame(scroll_frame, fg_color="transparent")
+        summary_frame.grid(row=0, column=0, sticky="ew", pady=(0, 15))
+        summary_frame.grid_columnconfigure((0, 1), weight=1)
+
+        ctk.CTkLabel(
+            summary_frame,
+            text=f"Vulnerabilities Found: {count}",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            anchor="w",
+        ).grid(row=0, column=0, sticky="w", padx=10)
+
+        ctk.CTkLabel(
+            summary_frame,
+            text=f"Highest CVSS Score: {highest_cvss:.1f}",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            text_color=text_color,
+            anchor="e",
+        ).grid(row=0, column=1, sticky="e", padx=10)
+
+        # Display each vulnerability
+        vulnerabilities = self.vulnerability_info.get("all_vulnerabilities", [])
+        for i, vuln in enumerate(vulnerabilities):
+            self._create_vulnerability_card(scroll_frame, vuln, i + 1)
+
+        # Buttons frame
+        btn_frame = ctk.CTkFrame(self, fg_color="transparent")
+        btn_frame.grid(row=2, column=0, pady=15)
+
+        # More Info button (opens URL in browser)
+        most_severe = self.vulnerability_info.get("most_severe", {})
+        url = most_severe.get("url", "")
+        if url:
+            more_info_btn = ctk.CTkButton(
+                btn_frame,
+                text="View on NVD",
+                command=lambda: self._open_url(url),
+                width=120,
+                fg_color="#2196F3",
+                hover_color="#1976D2",
+            )
+            more_info_btn.grid(row=0, column=0, padx=10)
+
+        close_btn = ctk.CTkButton(
+            btn_frame,
+            text="Close",
+            command=self._on_close,
+            width=100,
+        )
+        close_btn.grid(row=0, column=1, padx=10)
+
+    def _create_vulnerability_card(self, parent, vuln: dict, index: int):
+        """Create a card displaying a single vulnerability.
+
+        Args:
+            parent: Parent widget
+            vuln: Vulnerability dictionary
+            index: Vulnerability index for grid placement
+        """
+        severity = vuln.get("severity", "unknown")
+        severity_colors = {
+            "critical": "#B71C1C",
+            "high": "#F44336",
+            "medium": "#FF9800",
+            "low": "#FFC107",
+        }
+        border_color = severity_colors.get(severity, "#9E9E9E")
+
+        # Card frame
+        card = ctk.CTkFrame(parent, border_width=2, border_color=border_color)
+        card.grid(row=index, column=0, sticky="ew", pady=8, padx=5)
+        card.grid_columnconfigure(0, weight=1)
+
+        # CVE ID and severity
+        header_row = ctk.CTkFrame(card, fg_color="transparent")
+        header_row.grid(row=0, column=0, sticky="ew", padx=10, pady=(10, 5))
+        header_row.grid_columnconfigure(0, weight=1)
+
+        cve_id = vuln.get("cve_id", "Unknown CVE")
+        ctk.CTkLabel(
+            header_row,
+            text=cve_id,
+            font=ctk.CTkFont(size=14, weight="bold"),
+            anchor="w",
+        ).grid(row=0, column=0, sticky="w")
+
+        # Severity badge
+        cvss_score = vuln.get("cvss_score", 0)
+        severity_badge = ctk.CTkLabel(
+            header_row,
+            text=f"{severity.upper()} ({cvss_score:.1f})",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=border_color,
+            anchor="e",
+        )
+        severity_badge.grid(row=0, column=1, sticky="e")
+
+        # Description
+        description = vuln.get("description", "No description available")
+        ctk.CTkLabel(
+            card,
+            text=description,
+            font=ctk.CTkFont(size=12),
+            wraplength=500,
+            anchor="w",
+            justify="left",
+        ).grid(row=1, column=0, sticky="ew", padx=10, pady=5)
+
+        # Affected versions
+        versions = vuln.get("affected_versions", [])
+        if versions:
+            versions_text = "Affected versions: " + ", ".join(versions[:5])
+            if len(versions) > 5:
+                versions_text += f" (+{len(versions) - 5} more)"
+            ctk.CTkLabel(
+                card,
+                text=versions_text,
+                font=ctk.CTkFont(size=11),
+                text_color="#9E9E9E",
+                anchor="w",
+            ).grid(row=2, column=0, sticky="w", padx=10, pady=(0, 5))
+
+        # Remediation
+        remediation = vuln.get("remediation", "")
+        if remediation:
+            rem_frame = ctk.CTkFrame(card, fg_color="#E3F2FD", corner_radius=5)
+            rem_frame.grid(row=3, column=0, sticky="ew", padx=10, pady=(5, 10))
+
+            ctk.CTkLabel(
+                rem_frame,
+                text="Remediation:",
+                font=ctk.CTkFont(size=11, weight="bold"),
+                text_color="#1565C0",
+                anchor="w",
+            ).grid(row=0, column=0, sticky="w", padx=8, pady=(5, 0))
+
+            ctk.CTkLabel(
+                rem_frame,
+                text=remediation,
+                font=ctk.CTkFont(size=11),
+                text_color="#1565C0",
+                wraplength=480,
+                anchor="w",
+                justify="left",
+            ).grid(row=1, column=0, sticky="w", padx=8, pady=(0, 5))
+
+        # Published date and link
+        footer_row = ctk.CTkFrame(card, fg_color="transparent")
+        footer_row.grid(row=4, column=0, sticky="ew", padx=10, pady=(0, 10))
+        footer_row.grid_columnconfigure(0, weight=1)
+
+        published = vuln.get("published_date", "")
+        if published:
+            ctk.CTkLabel(
+                footer_row,
+                text=f"Published: {published}",
+                font=ctk.CTkFont(size=10),
+                text_color="#9E9E9E",
+                anchor="w",
+            ).grid(row=0, column=0, sticky="w")
+
+        # Link button
+        url = vuln.get("url", "")
+        if url:
+            link_btn = ctk.CTkButton(
+                footer_row,
+                text="More Info",
+                command=lambda u=url: self._open_url(u),
+                width=80,
+                height=24,
+                font=ctk.CTkFont(size=10),
+                fg_color="transparent",
+                border_width=1,
+                text_color=("#1976D2", "#64B5F6"),
+                border_color=("#1976D2", "#64B5F6"),
+                hover_color=("#E3F2FD", "#1E3A5F"),
+            )
+            link_btn.grid(row=0, column=1, sticky="e")
+
+    def _open_url(self, url: str):
+        """Open URL in the default web browser.
+
+        Args:
+            url: URL to open
+        """
+        import webbrowser
+        webbrowser.open(url)
+
+    def _on_close(self):
+        """Handle close button click."""
+        if self.on_close:
+            self.on_close()
+        self.destroy()
+
+
+class ConnectionDetailsDialog(ctk.CTkToplevel):
+    """Dialog for displaying detailed network connection information for a port."""
+
+    def __init__(
+        self,
+        parent,
+        port_num: int,
+        protocol: str,
+        process_name: str,
+        connections: list,
+        on_close: Optional[Callable[[], None]] = None,
+        **kwargs
+    ):
+        """Initialize the connection details dialog.
+
+        Args:
+            parent: Parent widget
+            port_num: Port number
+            protocol: Protocol (TCP/UDP)
+            process_name: Process name
+            connections: List of connection detail dictionaries
+            on_close: Callback when dialog is closed
+        """
+        super().__init__(parent, **kwargs)
+
+        self.port_num = port_num
+        self.protocol = protocol
+        self.process_name = process_name
+        self.connections = connections
+        self.on_close = on_close
+
+        # DNS lookup cache
+        self._dns_cache = {}
+
+        self.title(f"Connection Details - Port {port_num}")
+        self.geometry("700x500")
+        self.resizable(True, True)
+        self.minsize(500, 350)
+
+        # Center the dialog
+        self.transient(parent)
+        self.grab_set()
+
+        self._setup_ui()
+
+    def _setup_ui(self):
+        """Set up the dialog UI."""
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=1)
+
+        # Header frame
+        header_frame = ctk.CTkFrame(self, fg_color=("#2196F3", "#1976D2"), corner_radius=0)
+        header_frame.grid(row=0, column=0, sticky="ew")
+        header_frame.grid_columnconfigure(0, weight=1)
+
+        # Port info header
+        header_text = f"Port {self.port_num} ({self.protocol}) - {self.process_name}"
+        header_label = ctk.CTkLabel(
+            header_frame,
+            text=header_text,
+            font=ctk.CTkFont(size=16, weight="bold"),
+            text_color="white",
+        )
+        header_label.grid(row=0, column=0, pady=15)
+
+        # Connection count
+        count_text = f"{len(self.connections)} connection(s)"
+        established = sum(1 for c in self.connections if c.get("status") == "ESTABLISHED")
+        listening = sum(1 for c in self.connections if c.get("status") == "LISTEN")
+        if established > 0 or listening > 0:
+            count_text += f" ({established} established, {listening} listening)"
+
+        count_label = ctk.CTkLabel(
+            header_frame,
+            text=count_text,
+            font=ctk.CTkFont(size=12),
+            text_color="white",
+        )
+        count_label.grid(row=1, column=0, pady=(0, 15))
+
+        # Main content frame
+        content_frame = ctk.CTkFrame(self)
+        content_frame.grid(row=1, column=0, sticky="nsew", padx=15, pady=10)
+        content_frame.grid_columnconfigure(0, weight=1)
+        content_frame.grid_rowconfigure(0, weight=1)
+
+        # Scrollable frame for connections
+        scroll_frame = ctk.CTkScrollableFrame(content_frame)
+        scroll_frame.grid(row=0, column=0, sticky="nsew", padx=5, pady=5)
+        scroll_frame.grid_columnconfigure(0, weight=1)
+
+        # Table header
+        self._create_table_header(scroll_frame)
+
+        # Connection rows
+        for i, conn in enumerate(self.connections):
+            self._create_connection_row(scroll_frame, conn, i + 1)
+
+        # Buttons frame
+        btn_frame = ctk.CTkFrame(self, fg_color="transparent")
+        btn_frame.grid(row=2, column=0, pady=15)
+
+        close_btn = ctk.CTkButton(
+            btn_frame,
+            text="Close",
+            command=self._on_close_dialog,
+            width=100,
+        )
+        close_btn.grid(row=0, column=0, padx=10)
+
+    def _create_table_header(self, parent):
+        """Create the table header row."""
+        header_row = ctk.CTkFrame(parent, fg_color=("#E0E0E0", "#424242"))
+        header_row.grid(row=0, column=0, sticky="ew", pady=(0, 5))
+
+        headers = ["Status", "Local Address", "Remote Address", "Hostname", "Actions"]
+        weights = [1, 2, 2, 2, 1]
+
+        for i, (header, weight) in enumerate(zip(headers, weights)):
+            header_row.grid_columnconfigure(i, weight=weight)
+            ctk.CTkLabel(
+                header_row,
+                text=header,
+                font=ctk.CTkFont(size=12, weight="bold"),
+                anchor="w",
+            ).grid(row=0, column=i, padx=8, pady=8, sticky="ew")
+
+    def _create_connection_row(self, parent, conn: dict, index: int):
+        """Create a row for a single connection."""
+        # Alternate row colors
+        bg_color = ("#FAFAFA", "#303030") if index % 2 == 0 else ("#FFFFFF", "#252525")
+
+        row_frame = ctk.CTkFrame(parent, fg_color=bg_color)
+        row_frame.grid(row=index, column=0, sticky="ew", pady=1)
+
+        # Configure column weights to match header
+        weights = [1, 2, 2, 2, 1]
+        for i, weight in enumerate(weights):
+            row_frame.grid_columnconfigure(i, weight=weight)
+
+        # Status with color indicator
+        status = conn.get("status", "UNKNOWN")
+        status_colors = {
+            "LISTEN": "#4CAF50",
+            "ESTABLISHED": "#2196F3",
+            "TIME_WAIT": "#FF9800",
+            "CLOSE_WAIT": "#FF9800",
+            "FIN_WAIT1": "#FF9800",
+            "FIN_WAIT2": "#FF9800",
+            "CLOSING": "#F44336",
+            "LAST_ACK": "#F44336",
+        }
+        status_color = status_colors.get(status, "#9E9E9E")
+
+        status_label = ctk.CTkLabel(
+            row_frame,
+            text=status,
+            font=ctk.CTkFont(size=11),
+            text_color=status_color,
+            anchor="w",
+        )
+        status_label.grid(row=0, column=0, padx=8, pady=6, sticky="ew")
+
+        # Local address
+        local_addr = conn.get("local_address", "")
+        local_label = ctk.CTkLabel(
+            row_frame,
+            text=local_addr,
+            font=ctk.CTkFont(size=11),
+            anchor="w",
+        )
+        local_label.grid(row=0, column=1, padx=8, pady=6, sticky="ew")
+
+        # Remote address (with copy button)
+        remote_addr = conn.get("remote_address", "-")
+        remote_ip = conn.get("remote_ip", "")
+
+        remote_frame = ctk.CTkFrame(row_frame, fg_color="transparent")
+        remote_frame.grid(row=0, column=2, padx=8, pady=6, sticky="ew")
+        remote_frame.grid_columnconfigure(0, weight=1)
+
+        remote_label = ctk.CTkLabel(
+            remote_frame,
+            text=remote_addr if remote_addr else "-",
+            font=ctk.CTkFont(size=11),
+            anchor="w",
+        )
+        remote_label.grid(row=0, column=0, sticky="ew")
+
+        # Hostname (DNS lookup)
+        hostname_frame = ctk.CTkFrame(row_frame, fg_color="transparent")
+        hostname_frame.grid(row=0, column=3, padx=8, pady=6, sticky="ew")
+        hostname_frame.grid_columnconfigure(0, weight=1)
+
+        hostname_label = ctk.CTkLabel(
+            hostname_frame,
+            text="-",
+            font=ctk.CTkFont(size=11),
+            anchor="w",
+        )
+        hostname_label.grid(row=0, column=0, sticky="ew")
+
+        # Store reference for DNS lookup button
+        self._hostname_labels = getattr(self, '_hostname_labels', {})
+        self._hostname_labels[index] = (hostname_label, remote_ip)
+
+        # Actions column
+        actions_frame = ctk.CTkFrame(row_frame, fg_color="transparent")
+        actions_frame.grid(row=0, column=4, padx=4, pady=4, sticky="ew")
+
+        if remote_addr and remote_addr != "-":
+            # Copy button
+            copy_btn = ctk.CTkButton(
+                actions_frame,
+                text="📋",
+                command=lambda addr=remote_addr: self._copy_to_clipboard(addr),
+                width=28,
+                height=24,
+                font=ctk.CTkFont(size=12),
+                fg_color="transparent",
+                border_width=1,
+                text_color=("#1976D2", "#64B5F6"),
+                border_color=("#1976D2", "#64B5F6"),
+                hover_color=("#E3F2FD", "#1E3A5F"),
+            )
+            copy_btn.grid(row=0, column=0, padx=2)
+            Tooltip(copy_btn, "Copy remote address")
+
+            # DNS lookup button
+            if remote_ip:
+                dns_btn = ctk.CTkButton(
+                    actions_frame,
+                    text="🔍",
+                    command=lambda ip=remote_ip, idx=index: self._do_dns_lookup(ip, idx),
+                    width=28,
+                    height=24,
+                    font=ctk.CTkFont(size=12),
+                    fg_color="transparent",
+                    border_width=1,
+                    text_color=("#1976D2", "#64B5F6"),
+                    border_color=("#1976D2", "#64B5F6"),
+                    hover_color=("#E3F2FD", "#1E3A5F"),
+                )
+                dns_btn.grid(row=0, column=1, padx=2)
+                Tooltip(dns_btn, "Reverse DNS lookup")
+
+    def _copy_to_clipboard(self, text: str):
+        """Copy text to clipboard."""
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(text)
+            # Show brief feedback
+            self._show_copy_feedback()
+        except Exception:
+            pass
+
+    def _show_copy_feedback(self):
+        """Show brief visual feedback that text was copied."""
+        # Update title briefly to show copied
+        original_title = self.title()
+        self.title("✓ Copied to clipboard!")
+        self.after(1500, lambda: self.title(original_title))
+
+    def _do_dns_lookup(self, ip: str, row_index: int):
+        """Perform DNS lookup and update the hostname label."""
+        from ..services.port_scanner import PortScanner
+
+        # Check cache first
+        if ip in self._dns_cache:
+            hostname = self._dns_cache[ip]
+        else:
+            hostname = PortScanner.reverse_dns_lookup(ip)
+            self._dns_cache[ip] = hostname
+
+        # Update the label
+        if row_index in self._hostname_labels:
+            label, _ = self._hostname_labels[row_index]
+            label.configure(text=hostname if hostname != ip else "(no hostname)")
+
+    def _on_close_dialog(self):
+        """Handle close button click."""
+        if self.on_close:
+            self.on_close()
+        self.destroy()

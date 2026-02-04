@@ -16,9 +16,9 @@ class PortListView(ctk.CTkFrame):
 
     # Column configuration for consistent alignment
     COLUMN_CONFIG = {
-        "headers": ["Port", "Protocol", "Process", "PID", "Status"],
-        "weights": [1, 1, 3, 1, 1],  # Process column gets more weight for long names
-        "minwidths": [70, 80, 200, 70, 80],  # Minimum widths for each column
+        "headers": ["Port", "Protocol", "Process", "PID", "Conns", "Status"],
+        "weights": [1, 1, 3, 1, 1, 1],  # Process column gets more weight for long names
+        "minwidths": [70, 80, 200, 70, 50, 80],  # Minimum widths for each column
     }
 
     def __init__(
@@ -195,6 +195,7 @@ class PortListView(ctk.CTkFrame):
             "Protocol": "protocol",
             "Process": "process",
             "PID": "pid",
+            "Conns": "connection_count",  # Sort by connection count
             "Status": "_risk",  # Special key for sorting by risk level
         }
 
@@ -265,7 +266,7 @@ class PortListView(ctk.CTkFrame):
                 risk = self.classifier.classify(port)
                 risk_order = {"safe": 0, "caution": 1, "critical": 2}
                 return risk_order.get(risk, 0)
-            elif key == "port" or key == "pid":
+            elif key == "port" or key == "pid" or key == "connection_count":
                 # Numeric sorting
                 return port.get(key, 0)
             else:
@@ -571,6 +572,33 @@ class PortListView(ctk.CTkFrame):
         pid_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
         pid_label.bind("<Button-3>", right_click_handler)
 
+        # Connection count with clickable expand button
+        connection_count = port.get("connection_count", 1)
+        established_count = port.get("established_count", 0)
+
+        # Create clickable connection count label
+        conn_text = str(connection_count)
+        if established_count > 0:
+            conn_text = f"{connection_count} ({established_count})"
+
+        conn_label = ctk.CTkLabel(
+            row_frame,
+            text=conn_text,
+            width=minwidths[4],
+            anchor="w",
+            cursor="hand2" if connection_count > 0 else "",
+            text_color=("#2196F3", "#64B5F6") if connection_count > 1 else None,
+        )
+        conn_label.grid(row=0, column=4, padx=5, pady=5, sticky="ew")
+        conn_label.bind("<Button-1>", lambda e, p=port: self._show_connection_details(e, p))
+        conn_label.bind("<Button-3>", right_click_handler)
+
+        # Add tooltip for connections column
+        conn_tooltip = f"Click to view {connection_count} connection(s)"
+        if established_count > 0:
+            conn_tooltip += f"\n({established_count} established)"
+        Tooltip(conn_label, conn_tooltip)
+
         # Status indicator with tooltip showing recommendation
         # Priority: Vulnerability > Conflict > Suspicious > Risk
         if has_vulnerabilities:
@@ -597,11 +625,11 @@ class PortListView(ctk.CTkFrame):
             row_frame,
             text=status_text,
             text_color=status_color,
-            width=minwidths[4],
+            width=minwidths[5],
             anchor="w",
             cursor="hand2" if has_vulnerabilities else "",
         )
-        status_label.grid(row=0, column=4, padx=5, pady=5, sticky="ew")
+        status_label.grid(row=0, column=5, padx=5, pady=5, sticky="ew")
         status_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
         status_label.bind("<Button-3>", right_click_handler)
 
@@ -658,6 +686,49 @@ class PortListView(ctk.CTkFrame):
             port_num=port_num,
             process_name=process_name,
             vulnerability_info=vulnerability_info,
+        )
+
+    def _show_connection_details(self, event, port: Dict[str, Any]):
+        """Show connection details dialog.
+
+        Args:
+            event: Click event
+            port: Port dictionary containing connections list
+        """
+        from ..components.dialogs import ConnectionDetailsDialog
+
+        port_num = port.get("port", 0)
+        protocol = port.get("protocol", "TCP")
+        process_name = port.get("process", "Unknown")
+        connections = port.get("connections", [])
+
+        # If no connections data, create a minimal entry from the port data
+        if not connections:
+            connections = [{
+                "status": port.get("status", "UNKNOWN"),
+                "local_address": port.get("local_address", ""),
+                "pid": port.get("pid", 0),
+                "process": process_name,
+                "ip": port.get("ip", ""),
+            }]
+            if port.get("remote_address"):
+                connections[0]["remote_address"] = port["remote_address"]
+
+        # Send view command to CLI panel
+        if self.on_command:
+            from ..utils.platform import get_platform
+            if get_platform() == "windows":
+                cmd = f"netstat -ano | findstr :{port_num}"
+            else:
+                cmd = f"netstat -an | grep :{port_num}"
+            self.on_command(cmd)
+
+        ConnectionDetailsDialog(
+            self.winfo_toplevel(),
+            port_num=port_num,
+            protocol=protocol,
+            process_name=process_name,
+            connections=connections,
         )
 
     def _on_row_click(self, event, index: int, port: Dict[str, Any], row_frame: ctk.CTkFrame):
