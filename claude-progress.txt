@@ -899,3 +899,41 @@ python test_platform_detection.py
 - Clear filters resets search_var to "" and protocol_var to "All"
 - Count label updates via count_label.configure(text=f"{len(self.filtered_ports)} ports found")
 - All changes committed to git
+
+
+## Session 14 - 2026-02-04
+
+### Features Completed:
+38. Feature #32: Caution ports show yellow indicator - PASSED
+    - Verified service/database ports (3306 MySQL, 5432 PostgreSQL, 27017 MongoDB, 6379 Redis, etc.) show yellow (#FF9800) indicator
+    - Tested caution port classification returns 'caution' risk level
+    - Verified recommendation icon is 'yellow'
+    - Verified tooltip text contains 'Proceed with caution'
+    - Color constant verified: #FF9800 (orange/yellow)
+    - Created test_feature_32_caution_yellow.py for verification
+
+39. Feature #33: Critical ports show red indicator - PASSED
+    - Verified critical ports (22 SSH, 53 DNS, 80 HTTP, 443 HTTPS, etc.) show red (#F44336) indicator
+    - Verified ports below 1024 classified as critical
+    - Verified system processes (system, svchost.exe, lsass.exe) classified as critical
+    - Verified recommendation icon is 'red'
+    - Verified tooltip warns: 'System-critical port. Closing this may affect system stability or connectivity.'
+    - Color constant verified: #F44336 (red)
+    - Created test_feature_33_critical_red.py for verification
+
+### Current Status:
+- 52/59 features passing (88.1%)
+- 4 features in progress (being worked on by other agents)
+
+### Test Files Added:
+- test_feature_32_caution_yellow.py - Caution yellow indicator verification
+- test_feature_33_critical_red.py - Critical red indicator verification
+
+### Technical Notes:
+- Color mapping in port_list.py _create_row() method:
+  - Line 327: 'safe': '#4CAF50' (green)
+  - Line 328: 'caution': '#FF9800' (yellow/orange)
+  - Line 329: 'critical': '#F44336' (red)
+- Tooltip text set in classifier.py get_recommendation() method
+- All changes committed to git
+
