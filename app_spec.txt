@@ -1,0 +1,345 @@
+<project_specification>
+  <project_name>Port Manager</project_name>
+
+  <overview>
+    A Python desktop application that displays active network ports, shows what processes are using them, provides intelligent recommendations on port safety, and allows users to release ports with multiple fallback methods. Features an educational CLI side panel that teaches users the underlying terminal commands while they use the GUI.
+  </overview>
+
+  <target_audience>
+    Public distribution - developers, system administrators, IT professionals, and anyone who needs to manage network ports on their system.
+  </target_audience>
+
+  <technology_stack>
+    <frontend>
+      <framework>CustomTkinter</framework>
+      <styling>Built-in CustomTkinter theming with light/dark mode support</styling>
+      <language>Python 3.10+</language>
+    </frontend>
+    <backend>
+      <runtime>Python</runtime>
+      <libraries>
+        - psutil (process and network utilities)
+        - socket (network operations)
+        - subprocess (executing system commands)
+        - platform (OS detection for cross-platform support)
+      </libraries>
+    </backend>
+    <database>none - stateless application</database>
+    <distribution>
+      <packaging>PyInstaller for creating standalone executables</packaging>
+      <platforms>Windows, macOS, Linux</platforms>
+    </distribution>
+  </technology_stack>
+
+  <prerequisites>
+    <environment_setup>
+      - Python 3.10 or higher
+      - pip for package management
+      - Administrator/root privileges (required for some port operations)
+    </environment_setup>
+  </prerequisites>
+
+  <feature_count>58</feature_count>
+
+  <core_features>
+    <dashboard>
+      - Display total count of active ports
+      - Group ports by risk level (Safe, Caution, Critical)
+      - Show quick alerts for unusual activity
+      - Navigation to detailed port list view
+      - Summary statistics cards
+      - Visual indicators for each risk category
+      - Refresh dashboard data button
+      - Loading state while scanning
+    </dashboard>
+
+    <port_list_view>
+      - Tabular display of all active ports
+      - Column: Port number
+      - Column: Protocol (TCP/UDP)
+      - Column: Process name
+      - Column: Process ID (PID)
+      - Column: Recommendation status with icon
+      - Sortable columns
+      - Row selection for actions
+      - Scrollable list for many ports
+      - Empty state when no ports active
+      - Visual distinction between risk levels
+    </port_list_view>
+
+    <search_and_filter>
+      - Search by port number
+      - Search by process name
+      - Filter by protocol (TCP only, UDP only, All)
+      - Clear all filters button
+      - Real-time search results
+      - Search result count display
+    </search_and_filter>
+
+    <recommendations_system>
+      - Safe to close (green) - user applications, dev servers
+      - Caution (yellow) - common services that might be needed
+      - System-critical (red) - OS services, don't touch
+      - Tooltip explanations for each port
+      - Brief description of common ports (e.g., "Port 3306 is typically MySQL")
+      - Icon indicators for each risk level
+    </recommendations_system>
+
+    <port_release_flow>
+      - Confirmation dialog before release ("Are you sure? This will kill ProcessX")
+      - Primary release method execution
+      - First alternative method if primary fails
+      - Second alternative method if first alternative fails
+      - Third alternative method with safety warning
+      - Force kill option with prominent warning
+      - Success confirmation message
+      - Failure message with explanation
+      - Post-release verification check
+      - Progress indicator during release
+      - Detailed error messages on failure
+      - Warning dialogs for risky alternatives
+    </port_release_flow>
+
+    <cli_side_panel>
+      - Always visible side panel
+      - Display equivalent CLI command for current action
+      - Copy command to clipboard button
+      - Scrollable command history
+      - Syntax highlighting for commands
+      - Clear history option
+    </cli_side_panel>
+
+    <theme_and_settings>
+      - Light mode option
+      - Dark mode option
+      - Theme toggle button/switch
+      - Theme persists during session
+    </theme_and_settings>
+
+    <general_ui>
+      - Main application window
+      - Manual refresh button
+      - Error handling with user-friendly messages
+      - Loading states during operations
+      - Window resizing support
+      - Minimum window size constraint
+    </general_ui>
+  </core_features>
+
+  <port_classification_rules>
+    <safe_ports>
+      - Development servers (3000, 5000, 8000, 8080, etc.)
+      - User-launched applications
+      - Non-system processes
+      - Ports above 1024 owned by current user
+    </safe_ports>
+    <caution_ports>
+      - Common service ports (80, 443, 22, 21, 25, etc.)
+      - Database ports (3306, 5432, 27017, 6379)
+      - Ports that might affect running services
+    </caution_ports>
+    <critical_ports>
+      - System ports (below 1024 owned by root/system)
+      - OS-critical services
+      - Ports with elevated privilege processes
+    </critical_ports>
+  </port_classification_rules>
+
+  <port_release_methods>
+    <primary>
+      - Windows: taskkill /PID [pid]
+      - macOS/Linux: kill [pid]
+    </primary>
+    <alternative_1>
+      - Windows: taskkill /F /PID [pid]
+      - macOS/Linux: kill -15 [pid] (SIGTERM)
+    </alternative_1>
+    <alternative_2>
+      - Windows: taskkill /F /IM [process_name]
+      - macOS/Linux: kill -9 [pid] (SIGKILL)
+    </alternative_2>
+    <alternative_3_risky>
+      - Windows: netsh commands or wmic
+      - macOS/Linux: fuser -k [port]/tcp
+      - Requires additional warning before execution
+    </alternative_3_risky>
+  </port_release_methods>
+
+  <ui_layout>
+    <main_structure>
+      Two-column layout:
+      - Left: Main content area (Dashboard or Port List)
+      - Right: CLI side panel (always visible)
+
+      Top navigation bar with:
+      - App title
+      - Dashboard button
+      - Port List button
+      - Theme toggle
+      - Refresh button
+    </main_structure>
+    <dashboard_layout>
+      - Summary cards at top (total ports, safe, caution, critical)
+      - Alerts section below cards
+      - Quick action buttons
+    </dashboard_layout>
+    <port_list_layout>
+      - Search bar at top
+      - Filter dropdowns below search
+      - Scrollable table taking remaining space
+      - Action buttons when row selected
+    </port_list_layout>
+    <cli_panel_layout>
+      - Fixed width right sidebar
+      - Current command display at top
+      - Copy button
+      - Scrollable history below
+    </cli_panel_layout>
+  </ui_layout>
+
+  <design_system>
+    <color_palette>
+      <light_mode>
+        - Background: #FFFFFF
+        - Surface: #F5F5F5
+        - Primary: #2196F3
+        - Safe: #4CAF50
+        - Caution: #FF9800
+        - Critical: #F44336
+        - Text: #212121
+      </light_mode>
+      <dark_mode>
+        - Background: #121212
+        - Surface: #1E1E1E
+        - Primary: #64B5F6
+        - Safe: #81C784
+        - Caution: #FFB74D
+        - Critical: #E57373
+        - Text: #FFFFFF
+      </dark_mode>
+    </color_palette>
+    <typography>
+      - Primary font: System default (Segoe UI, SF Pro, Ubuntu)
+      - Monospace font for CLI panel: Consolas, Monaco, Ubuntu Mono
+    </typography>
+    <icons>
+      - Use unicode symbols or simple geometric indicators
+      - Green circle for safe
+      - Yellow triangle for caution
+      - Red octagon/stop for critical
+    </icons>
+  </design_system>
+
+  <implementation_steps>
+    <step number="1">
+      <title>Project Setup and Core Structure</title>
+      <tasks>
+        - Initialize Python project with virtual environment
+        - Install dependencies (customtkinter, psutil)
+        - Create main application window
+        - Set up basic navigation structure
+      </tasks>
+    </step>
+    <step number="2">
+      <title>Port Scanning Engine</title>
+      <tasks>
+        - Implement port scanning using psutil
+        - Get process information for each port
+        - Implement port classification logic
+        - Create data structures for port information
+      </tasks>
+    </step>
+    <step number="3">
+      <title>Dashboard Implementation</title>
+      <tasks>
+        - Create dashboard layout
+        - Implement statistics cards
+        - Add risk level groupings
+        - Create alert system
+      </tasks>
+    </step>
+    <step number="4">
+      <title>Port List View</title>
+      <tasks>
+        - Create table component
+        - Implement column sorting
+        - Add row selection
+        - Display port details and recommendations
+      </tasks>
+    </step>
+    <step number="5">
+      <title>Search and Filter</title>
+      <tasks>
+        - Implement port number search
+        - Implement process name search
+        - Add protocol filter
+        - Create clear filters functionality
+      </tasks>
+    </step>
+    <step number="6">
+      <title>CLI Side Panel</title>
+      <tasks>
+        - Create fixed sidebar layout
+        - Implement command display
+        - Add copy to clipboard
+        - Create command history
+      </tasks>
+    </step>
+    <step number="7">
+      <title>Port Release System</title>
+      <tasks>
+        - Implement confirmation dialogs
+        - Create primary release method
+        - Add alternative methods with fallback
+        - Implement force kill with warnings
+        - Add verification check
+      </tasks>
+    </step>
+    <step number="8">
+      <title>Theme System</title>
+      <tasks>
+        - Implement light/dark mode toggle
+        - Apply theme to all components
+        - Ensure proper contrast in both modes
+      </tasks>
+    </step>
+    <step number="9">
+      <title>Polish and Distribution</title>
+      <tasks>
+        - Add loading states
+        - Implement error handling
+        - Test on Windows, macOS, Linux
+        - Package with PyInstaller
+      </tasks>
+    </step>
+  </implementation_steps>
+
+  <success_criteria>
+    <functionality>
+      - Accurately detects all active ports on the system
+      - Correctly identifies processes using each port
+      - Successfully releases ports using primary and fallback methods
+      - Verifies ports are released after action
+      - Works on Windows, macOS, and Linux
+    </functionality>
+    <user_experience>
+      - Intuitive navigation between dashboard and port list
+      - Clear visual indicators for port safety levels
+      - Helpful educational CLI commands displayed
+      - Responsive and doesn't freeze during scans
+      - Clear feedback for all user actions
+    </user_experience>
+    <technical_quality>
+      - Handles permission errors gracefully
+      - Works without admin rights where possible
+      - Prompts for elevation when needed
+      - No crashes on edge cases
+    </technical_quality>
+    <design_polish>
+      - Consistent styling throughout
+      - Professional appearance suitable for public distribution
+      - Both light and dark modes look polished
+      - Readable text and clear iconography
+    </design_polish>
+  </success_criteria>
+</project_specification>
