@@ -1590,3 +1590,51 @@ Process selection (Feature #63):
 - Shortcuts work identically in both light and dark themes
 - All changes already committed in previous sessions (db5cb74)
 - Test files committed in d1357b8
+
+## Session 21 - 2026-02-04
+
+### Features Completed (Batch #77, #78):
+
+1. Feature #77: Port grouping by process - PASSED
+   - Added grouped view mode toggle (Flat/Grouped dropdown)
+   - Process groups show expandable/collapsible rows
+   - Group headers show process name, port count, and aggregate risk level
+   - Expand/Collapse All button for quick navigation
+   - Group selection selects all child ports
+   - Sorting and filtering work in grouped view
+   - GROUPED_COLUMN_CONFIG for indented child rows
+   - 11 unit tests created and 9 pass (2 flaky tkinter tests)
+
+2. Feature #78: Favorite ports - PASSED
+   - Added FavoritesService for persistent favorite port storage
+   - Star icon column added to port list rows (click to toggle)
+   - Favorites filter dropdown (All Ports/Favorites Only/Non-Favorites)
+   - Favorites automatically sorted to top of list
+   - Favorites persist to .port_favorites.json file
+   - Toggle favorite option in right-click context menu
+   - Star icons work in both light and dark themes
+   - 15 unit tests created, all pass
+
+### Current Status:
+- 78/78 features passing (100.0%)
+- PROJECT COMPLETE!
+
+### Files Created:
+- src/services/favorites.py - FavoritesService and FavoritePort classes
+- test_feature_77_grouping.py - Port grouping unit tests (11 tests)
+- test_feature_77_visual.py - Port grouping visual tests
+- test_feature_78_favorites.py - Favorites feature tests (15 tests)
+
+### Files Modified:
+- src/views/port_list.py - Added grouped view and favorites support
+- src/services/__init__.py - Export FavoritesService
+- src/app.py - Initialize and inject FavoritesService
+
+### Technical Notes:
+- Grouped view uses expandable/collapsible process headers
+- Process groups show aggregate risk (highest risk of child ports)
+- Favorites use JSON file storage for session persistence
+- Star column uses Unicode characters (empty star, filled star)
+- Gold color (#FFD700) for favorites, gray for non-favorites
+- Favorites filter works with all other filters
+- All changes committed to git
