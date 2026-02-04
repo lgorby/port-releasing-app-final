@@ -430,7 +430,7 @@ class PortListView(ctk.CTkFrame):
             return
 
         from ..services.port_releaser import PortReleaser
-        from ..components.dialogs import ErrorDialog, SuccessDialog
+        from ..components.dialogs import ErrorDialog, SuccessDialog, WarningDialog
 
         pid = self.selected_port.get("pid", 0)
         port_num = self.selected_port.get("port", "")
@@ -450,13 +450,26 @@ class PortListView(ctk.CTkFrame):
                 self.on_command(cmd)
 
         if success:
-            # Show success dialog
-            SuccessDialog(
-                self.winfo_toplevel(),
-                title="Port Released",
-                message=f"Port {port_num} has been released successfully.",
-                details=f"Process '{process_name}' (PID: {pid}) was terminated.",
-            )
+            # Post-release verification: confirm the process is actually terminated
+            verified = releaser.verify_release(pid)
+
+            if verified:
+                # Show success dialog
+                SuccessDialog(
+                    self.winfo_toplevel(),
+                    title="Port Released",
+                    message=f"Port {port_num} has been released successfully.",
+                    details=f"Process '{process_name}' (PID: {pid}) was terminated and verified.",
+                )
+            else:
+                # Show warning - command succeeded but process may still be running
+                WarningDialog(
+                    self.winfo_toplevel(),
+                    title="Release Unverified",
+                    message=f"Port {port_num} release command executed, but verification failed.",
+                    warning_details=f"Process '{process_name}' (PID: {pid}) may still be running. Try refreshing the port list.",
+                )
+
             # Refresh the list to show updated ports
             self.refresh()
             # Clear selection since port may be gone
