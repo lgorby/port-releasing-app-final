@@ -1,13 +1,31 @@
 """
 CLI Side Panel - Displays equivalent CLI commands for educational purposes.
+Features syntax highlighting for better readability.
 """
 
 import customtkinter as ctk
-from typing import Callable, Optional, List
+from typing import Callable, Optional, List, Tuple
+import re
 
 
 class CLIPanel(ctk.CTkFrame):
-    """Side panel showing CLI commands and history."""
+    """Side panel showing CLI commands and history with syntax highlighting."""
+
+    # Syntax highlighting colors (for both light and dark mode)
+    COLORS = {
+        "light": {
+            "command": "#0066CC",      # Blue for command names
+            "flag": "#CC6600",         # Orange for flags
+            "value": "#006600",        # Green for values
+            "default": "#333333",      # Dark gray for other text
+        },
+        "dark": {
+            "command": "#64B5F6",      # Light blue for command names
+            "flag": "#FFB74D",         # Orange for flags
+            "value": "#81C784",        # Light green for values
+            "default": "#FFFFFF",      # White for other text
+        }
+    }
 
     def __init__(
         self,
@@ -31,7 +49,7 @@ class CLIPanel(ctk.CTkFrame):
     def _setup_ui(self):
         """Set up the CLI panel UI."""
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(2, weight=1)
+        self.grid_rowconfigure(3, weight=1)
 
         # Title
         title = ctk.CTkLabel(
@@ -46,14 +64,19 @@ class CLIPanel(ctk.CTkFrame):
         self.command_frame.grid(row=1, column=0, sticky="ew", padx=10, pady=5)
         self.command_frame.grid_columnconfigure(0, weight=1)
 
+        # Container for syntax-highlighted command parts
+        self.command_container = ctk.CTkFrame(self.command_frame, fg_color="transparent")
+        self.command_container.grid(row=0, column=0, padx=10, pady=10, sticky="w")
+
+        # Fallback label for when no command is selected
         self.command_label = ctk.CTkLabel(
-            self.command_frame,
+            self.command_container,
             text="No command selected",
             font=ctk.CTkFont(family="Consolas", size=12),
             wraplength=250,
             justify="left",
         )
-        self.command_label.grid(row=0, column=0, padx=10, pady=10, sticky="w")
+        self.command_label.grid(row=0, column=0, sticky="w")
 
         # Copy button
         self.copy_btn = ctk.CTkButton(
@@ -87,10 +110,71 @@ class CLIPanel(ctk.CTkFrame):
         )
         self.clear_btn.grid(row=4, column=0, pady=10)
 
+    def _get_theme_colors(self) -> dict:
+        """Get colors based on current theme mode."""
+        mode = ctk.get_appearance_mode().lower()
+        return self.COLORS.get(mode, self.COLORS["dark"])
+
+    def _parse_command(self, command: str) -> List[Tuple[str, str]]:
+        """
+        Parse a command into tokens with their types for syntax highlighting.
+
+        Returns list of (text, token_type) tuples.
+        Token types: 'command', 'flag', 'value', 'default'
+        """
+        if not command:
+            return [("No command selected", "default")]
+
+        tokens = []
+        parts = command.split()
+
+        for i, part in enumerate(parts):
+            if i == 0:
+                # First part is the command name
+                tokens.append((part, "command"))
+            elif part.startswith("/") or part.startswith("-"):
+                # Flags start with / (Windows) or - (Unix)
+                tokens.append((part, "flag"))
+            elif i > 0 and (parts[i-1].startswith("/") or parts[i-1].startswith("-")):
+                # Value after a flag
+                tokens.append((part, "value"))
+            else:
+                # Numbers or other arguments
+                if part.isdigit():
+                    tokens.append((part, "value"))
+                else:
+                    tokens.append((part, "default"))
+
+        return tokens
+
+    def _create_highlighted_command(self, parent: ctk.CTkFrame, command: str, font_size: int = 12) -> None:
+        """Create syntax-highlighted command labels in the parent frame."""
+        # Clear existing labels
+        for widget in parent.winfo_children():
+            widget.destroy()
+
+        tokens = self._parse_command(command)
+        colors = self._get_theme_colors()
+
+        # Create a label for each token with appropriate color
+        for i, (text, token_type) in enumerate(tokens):
+            color = colors.get(token_type, colors["default"])
+
+            # Add space separator (except for first token)
+            display_text = text if i == 0 else " " + text
+
+            label = ctk.CTkLabel(
+                parent,
+                text=display_text,
+                font=ctk.CTkFont(family="Consolas", size=font_size),
+                text_color=color,
+            )
+            label.grid(row=0, column=i, sticky="w")
+
     def set_command(self, command: str):
-        """Set the current command display."""
+        """Set the current command display with syntax highlighting."""
         self.current_command = command
-        self.command_label.configure(text=command if command else "No command selected")
+        self._create_highlighted_command(self.command_container, command, font_size=12)
 
     def add_command(self, command: str):
         """Add a command to history and set as current."""
@@ -106,22 +190,19 @@ class CLIPanel(ctk.CTkFrame):
         self._update_history_display()
 
     def _update_history_display(self):
-        """Update the history display."""
+        """Update the history display with syntax highlighting."""
         # Clear existing items
         for widget in self.history_frame.winfo_children():
             widget.destroy()
 
-        # Add history items (newest first)
+        # Add history items (newest first) with syntax highlighting
         for i, cmd in enumerate(reversed(self.history)):
-            cmd_label = ctk.CTkLabel(
-                self.history_frame,
-                text=cmd,
-                font=ctk.CTkFont(family="Consolas", size=11),
-                wraplength=240,
-                justify="left",
-                anchor="w",
-            )
-            cmd_label.grid(row=i, column=0, sticky="ew", pady=2, padx=5)
+            # Create a frame for each history item
+            item_frame = ctk.CTkFrame(self.history_frame, fg_color="transparent")
+            item_frame.grid(row=i, column=0, sticky="ew", pady=2, padx=5)
+
+            # Add syntax-highlighted command
+            self._create_highlighted_command(item_frame, cmd, font_size=11)
 
     def _on_copy_click(self):
         """Handle copy button click."""
@@ -135,18 +216,16 @@ class CLIPanel(ctk.CTkFrame):
         self.clear_history()
 
     def update_width(self, new_width: int):
-        """Update the panel width and adjust content wraplength."""
+        """Update the panel width and adjust content."""
         self.panel_width = new_width
         self.configure(width=new_width)
+        # Note: Syntax highlighted labels don't need wraplength adjustment
+        # as they are displayed inline
 
-        # Calculate wraplength based on width (accounting for padding and button)
-        wraplength = max(100, new_width - 100)  # Leave room for copy button and padding
-        history_wraplength = max(100, new_width - 60)  # History labels have less padding
-
-        # Update command label wraplength
-        self.command_label.configure(wraplength=wraplength)
-
-        # Update history labels wraplength
-        for widget in self.history_frame.winfo_children():
-            if isinstance(widget, ctk.CTkLabel):
-                widget.configure(wraplength=history_wraplength)
+    def refresh_colors(self):
+        """Refresh colors after theme change."""
+        # Re-render current command with new colors
+        if self.current_command:
+            self._create_highlighted_command(self.command_container, self.current_command, font_size=12)
+        # Re-render history with new colors
+        self._update_history_display()
