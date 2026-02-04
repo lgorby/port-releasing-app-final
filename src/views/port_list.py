@@ -462,15 +462,27 @@ class PortListView(ctk.CTkFrame):
             return
 
         from ..services.port_releaser import PortReleaser
-        from ..components.dialogs import ErrorDialog, SuccessDialog, WarningDialog
+        from ..components.dialogs import ErrorDialog, SuccessDialog, WarningDialog, ProgressDialog
 
         pid = self.selected_port.get("pid", 0)
         port_num = self.selected_port.get("port", "")
         process_name = self.selected_port.get("process", "")
 
+        # Show progress dialog
+        self.progress_dialog = ProgressDialog(
+            self.winfo_toplevel(),
+            title="Releasing Port",
+            message=f"Releasing port {port_num}",
+        )
+        self.progress_dialog.set_status(f"Terminating {process_name} (PID: {pid})")
+        self.winfo_toplevel().update()
+
         # Create releaser and attempt primary method
         releaser = PortReleaser()
         success, message, commands_tried = releaser.release(pid, process_name)
+
+        # Close progress dialog
+        self.progress_dialog.close()
 
         # Send the primary command (first one tried) to CLI panel
         if commands_tried and self.on_command:
@@ -599,15 +611,27 @@ class PortListView(ctk.CTkFrame):
             return
 
         from ..services.port_releaser import PortReleaser
-        from ..components.dialogs import ErrorDialog, SuccessDialog
+        from ..components.dialogs import ErrorDialog, SuccessDialog, ProgressDialog
 
         pid = self.selected_port.get("pid", 0)
         port_num = self.selected_port.get("port", "")
         process_name = self.selected_port.get("process", "")
 
+        # Show progress dialog
+        self.progress_dialog = ProgressDialog(
+            self.winfo_toplevel(),
+            title="Force Kill",
+            message=f"Force killing port {port_num}",
+        )
+        self.progress_dialog.set_status(f"Terminating {process_name} (PID: {pid})")
+        self.winfo_toplevel().update()
+
         # Create releaser and use force_release method
         releaser = PortReleaser()
         success, message, cmd = releaser.force_release(pid)
+
+        # Close progress dialog
+        self.progress_dialog.close()
 
         # Send command to CLI panel
         if self.on_command:

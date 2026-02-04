@@ -601,6 +601,125 @@ class SuccessDialog(ctk.CTkToplevel):
         self.destroy()
 
 
+class ProgressDialog(ctk.CTkToplevel):
+    """
+    Progress dialog shown during long-running operations.
+
+    Shows a spinner animation and message to indicate the operation
+    is in progress.
+    """
+
+    def __init__(
+        self,
+        parent,
+        title: str = "Please Wait",
+        message: str = "Operation in progress...",
+        **kwargs
+    ):
+        """
+        Initialize the progress dialog.
+
+        Args:
+            parent: Parent widget
+            title: Dialog title
+            message: Message to display during operation
+        """
+        super().__init__(parent, **kwargs)
+
+        self.title(title)
+        self.geometry("350x150")
+        self.resizable(False, False)
+
+        # Center the dialog
+        self.transient(parent)
+        self.grab_set()
+
+        # Make it modal
+        self.protocol("WM_DELETE_WINDOW", lambda: None)  # Disable close button
+
+        self._animation_running = True
+        self._animation_dots = 0
+        self._base_message = message
+
+        self._setup_ui(message)
+        self._start_animation()
+
+    def _setup_ui(self, message: str):
+        """Set up the dialog UI."""
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+
+        # Main frame
+        main_frame = ctk.CTkFrame(self)
+        main_frame.grid(row=0, column=0, sticky="nsew", padx=20, pady=20)
+        main_frame.grid_columnconfigure(0, weight=1)
+
+        # Progress indicator (animated dots)
+        self.indicator_label = ctk.CTkLabel(
+            main_frame,
+            text="●",
+            font=ctk.CTkFont(size=24),
+            text_color="#2196F3",
+        )
+        self.indicator_label.grid(row=0, column=0, pady=(15, 10))
+
+        # Message
+        self.message_label = ctk.CTkLabel(
+            main_frame,
+            text=message,
+            font=ctk.CTkFont(size=14),
+            wraplength=300,
+        )
+        self.message_label.grid(row=1, column=0, pady=10)
+
+        # Status label for additional info
+        self.status_label = ctk.CTkLabel(
+            main_frame,
+            text="",
+            font=ctk.CTkFont(size=11),
+            text_color="#888888",
+        )
+        self.status_label.grid(row=2, column=0, pady=5)
+
+    def _start_animation(self):
+        """Start the animated dots indicator."""
+        self._animate()
+
+    def _animate(self):
+        """Animate the progress indicator."""
+        if not self._animation_running:
+            return
+
+        # Cycle through different states
+        self._animation_dots = (self._animation_dots + 1) % 4
+
+        # Update indicator with spinning dots
+        dots = ["●", "● ●", "● ● ●", "● ● ● ●"]
+        colors = ["#2196F3", "#64B5F6", "#90CAF9", "#BBDEFB"]
+
+        self.indicator_label.configure(
+            text=dots[self._animation_dots],
+            text_color=colors[self._animation_dots]
+        )
+
+        # Update message with animated dots
+        message_dots = "." * ((self._animation_dots % 3) + 1)
+        self.message_label.configure(text=f"{self._base_message}{message_dots}")
+
+        # Schedule next animation frame
+        self.after(300, self._animate)
+
+    def set_status(self, status: str):
+        """Update the status message."""
+        self.status_label.configure(text=status)
+
+    def close(self):
+        """Close the progress dialog."""
+        self._animation_running = False
+        self.grab_release()
+        self.destroy()
+
+
 class ForceKillWarningDialog(ctk.CTkToplevel):
     """
     Prominent warning dialog for force kill operations.
