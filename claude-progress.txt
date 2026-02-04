@@ -611,3 +611,60 @@ python test_platform_detection.py
 - Port Release flow now includes verification step
 - Error messages include contextual suggestions
 - All changes committed to git
+
+
+## Session 11 - 2026-02-04
+
+### Features Completed:
+30. Feature #60: Resizable CLI command pane with drag handle - PASSED
+    - Created ResizableDivider component in dialogs.py
+    - Integrated divider between main content and CLI panel in app.py
+    - Implemented visible drag handle with 5 dots for discoverability
+    - Set width constraints: min 200px, max 600px, initial 300px
+    - Handle highlights blue on hover and darkens when dragging
+    - CLI panel content reflows when resized (wraplength updates)
+    - Smooth resize behavior via mouse drag events
+    - Created test_feature_60_resizable_divider.py for verification
+    - Created test_feature_60_visual.py for visual testing
+    - Screenshots saved for all resize states
+
+### Current Status:
+- 39/59 features passing (66.1%)
+- CLI Side Panel feature #60 verified
+
+### Test Files Added:
+- test_feature_60_resizable_divider.py - ResizableDivider component tests
+- test_feature_60_visual.py - Visual testing with screenshots
+
+### Screenshots Added:
+- screenshots/feature_60_default.png - Default 300px CLI panel
+- screenshots/feature_60_portlist_default.png - Port List with divider
+- screenshots/feature_60_expanded.png - CLI panel at 600px max
+- screenshots/feature_60_collapsed.png - CLI panel at 200px min
+- screenshots/feature_60_light_mode.png - Light mode with divider
+
+### Code Changes Made:
+- src/components/dialogs.py - Added ResizableDivider class:
+  - Draggable frame with 8px width and resize cursor
+  - Handle frame (6x60px) with 5 grip dots
+  - Blue hover/active states for discoverability
+  - Min/max panel width constraints
+  - Callback for resize events
+
+- src/app.py - Integrated ResizableDivider:
+  - Import ResizableDivider from dialogs
+  - Created main_container frame for content + divider + CLI panel
+  - Added divider between content_frame and cli_panel
+  - Added _on_cli_panel_resize callback
+  - Set CLI panel width constraints (200-600px)
+
+- src/components/cli_panel.py - Added update_width method:
+  - Updates panel width and wraplength for content reflow
+  - Command label and history labels adjust wraplength
+
+### Technical Notes:
+- Drag handle uses <ButtonPress-1>, <B1-Motion>, <ButtonRelease-1> events
+- Cursor set to "sb_h_double_arrow" for resize indication
+- Handle colors: #BBBBBB/#555555 (light/dark), #2196F3/#64B5F6 (hover)
+- All tests pass including visual verification
+- All changes committed to git
