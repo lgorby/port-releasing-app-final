@@ -9,6 +9,7 @@ from collections import Counter
 if TYPE_CHECKING:
     from ..services.port_scanner import PortScanner
     from ..services.classifier import PortClassifier
+    from ..services.anomaly_detector import AnomalyDetector
 
 
 class DashboardView(ctk.CTkFrame):
@@ -19,6 +20,7 @@ class DashboardView(ctk.CTkFrame):
         parent,
         port_scanner: "PortScanner",
         classifier: "PortClassifier",
+        anomaly_detector: "AnomalyDetector" = None,
         on_process_click: Optional[Callable[[str], None]] = None,
         **kwargs
     ):
@@ -28,6 +30,7 @@ class DashboardView(ctk.CTkFrame):
             parent: Parent widget
             port_scanner: PortScanner service instance
             classifier: PortClassifier service instance
+            anomaly_detector: AnomalyDetector service instance
             on_process_click: Callback when a process is clicked in statistics
                               Receives the process name as argument
         """
@@ -36,6 +39,7 @@ class DashboardView(ctk.CTkFrame):
         self.parent = parent
         self.port_scanner = port_scanner
         self.classifier = classifier
+        self.anomaly_detector = anomaly_detector
         self.on_process_click = on_process_click
         self.error_dialog: Optional["ErrorDialog"] = None
         self.ports: List[Dict[str, Any]] = []  # Store ports for statistics
@@ -397,23 +401,31 @@ class DashboardView(ctk.CTkFrame):
         self.caution_card["value_label"].configure(text=str(stats["caution"]))
         self.critical_card["value_label"].configure(text=str(stats["critical"]))
 
-        # Update alerts for suspicious and conflicting ports
-        self._update_alerts(suspicious_ports, conflict_ports)
+        # Run anomaly detection
+        anomalies = []
+        if self.anomaly_detector:
+            anomalies = self.anomaly_detector.analyze(self.ports)
+
+        # Update alerts for suspicious, conflicting ports, and anomalies
+        self._update_alerts(suspicious_ports, conflict_ports, anomalies)
 
         # Update port usage statistics
         self._update_statistics(self.ports)
 
         self._hide_loading()
 
-    def _update_alerts(self, suspicious_ports: List[Dict[str, Any]], conflict_ports: List[Dict[str, Any]] = None):
-        """Update the alerts section with suspicious and conflicting ports.
+    def _update_alerts(self, suspicious_ports: List[Dict[str, Any]], conflict_ports: List[Dict[str, Any]] = None, anomalies: List[Dict[str, Any]] = None):
+        """Update the alerts section with suspicious, conflicting ports, and anomalies.
 
         Args:
             suspicious_ports: List of port dictionaries that are suspicious
             conflict_ports: List of port dictionaries with conflicts
+            anomalies: List of anomaly dictionaries from anomaly detector
         """
         if conflict_ports is None:
             conflict_ports = []
+        if anomalies is None:
+            anomalies = []
 
         # Clear existing alert items
         for widget in self.alerts_list_frame.winfo_children():
@@ -432,7 +444,21 @@ class DashboardView(ctk.CTkFrame):
             if alert_key not in self.dismissed_alerts:
                 visible_conflicts.append(port)
 
-        total_alerts = len(visible_suspicious) + len(visible_conflicts)
+        visible_anomalies = []
+        for anomaly in anomalies:
+            # Create unique key for anomaly
+            anomaly_type = anomaly.get("type", "unknown")
+            if anomaly_type == "new_process":
+                alert_key = ("anomaly", anomaly.get("process"), anomaly.get("pid"))
+            elif anomaly_type == "port_spike":
+                alert_key = ("anomaly", "spike", anomaly.get("current_count"))
+            else:
+                alert_key = ("anomaly", anomaly_type, str(anomaly))
+
+            if alert_key not in self.dismissed_alerts:
+                visible_anomalies.append(anomaly)
+
+        total_alerts = len(visible_suspicious) + len(visible_conflicts) + len(visible_anomalies)
 
         # Hide alerts section if no alerts
         if total_alerts == 0:
@@ -448,13 +474,19 @@ class DashboardView(ctk.CTkFrame):
             alert_parts.append(f"{len(visible_suspicious)} suspicious")
         if visible_conflicts:
             alert_parts.append(f"{len(visible_conflicts)} conflict{'s' if len(visible_conflicts) != 1 else ''}")
+        if visible_anomalies:
+            alert_parts.append(f"{len(visible_anomalies)} anomal{'ies' if len(visible_anomalies) != 1 else 'y'}")
 
         self.alerts_title.configure(
             text=f"⚠️ Security Alerts ({', '.join(alert_parts)})"
         )
 
-        # Create alert items - suspicious first, then conflicts
+        # Create alert items - anomalies first (most important), then suspicious, then conflicts
         row_index = 0
+        for anomaly in visible_anomalies:
+            self._create_anomaly_alert_item(row_index, anomaly)
+            row_index += 1
+
         for port in visible_suspicious:
             self._create_alert_item(row_index, port, alert_type="suspicious")
             row_index += 1
@@ -550,6 +582,109 @@ class DashboardView(ctk.CTkFrame):
         )
         dismiss_btn.grid(row=0, column=2, padx=10, pady=10)
 
+    def _create_anomaly_alert_item(self, index: int, anomaly: Dict[str, Any]):
+        """Create an alert item for an anomaly.
+
+        Args:
+            index: Row index
+            anomaly: Anomaly dictionary from AnomalyDetector
+        """
+        anomaly_type = anomaly.get("type", "unknown")
+        message = anomaly.get("message", "Anomaly detected")
+        suggestion = anomaly.get("suggestion", "")
+        severity = anomaly.get("severity", "warning")
+
+        # Colors for anomaly alerts (orange/amber theme)
+        bg_color = "#E65100"  # Deep orange for anomalies
+        text_color = "#FFF3E0"
+        reason_color = "#FFCC80"
+        hover_color = "#F57C00"
+        icon = "!"
+
+        # Alert item frame
+        item_frame = ctk.CTkFrame(self.alerts_list_frame, fg_color=bg_color, corner_radius=8)
+        item_frame.grid(row=index, column=0, sticky="ew", pady=3)
+        item_frame.grid_columnconfigure(1, weight=1)
+
+        # Warning icon
+        icon_label = ctk.CTkLabel(
+            item_frame,
+            text=icon,
+            font=ctk.CTkFont(size=20),
+            width=30,
+        )
+        icon_label.grid(row=0, column=0, padx=(10, 5), pady=10)
+
+        # Alert content frame
+        content_frame = ctk.CTkFrame(item_frame, fg_color="transparent")
+        content_frame.grid(row=0, column=1, sticky="ew", padx=5, pady=5)
+        content_frame.grid_columnconfigure(0, weight=1)
+
+        # Title based on anomaly type
+        if anomaly_type == "new_process":
+            process = anomaly.get("process", "Unknown")
+            title_text = f"[ANOMALY] New process: {process}"
+        elif anomaly_type == "port_spike":
+            title_text = f"[ANOMALY] Unusual port activity detected"
+        else:
+            title_text = f"[ANOMALY] {anomaly_type}"
+
+        title_label = ctk.CTkLabel(
+            content_frame,
+            text=title_text,
+            font=ctk.CTkFont(size=13, weight="bold"),
+            text_color=text_color,
+            anchor="w",
+        )
+        title_label.grid(row=0, column=0, sticky="w")
+
+        # Message
+        if message:
+            message_label = ctk.CTkLabel(
+                content_frame,
+                text=message,
+                font=ctk.CTkFont(size=11),
+                text_color=reason_color,
+                anchor="w",
+                wraplength=600,
+            )
+            message_label.grid(row=1, column=0, sticky="w")
+
+        # Dismiss button
+        dismiss_btn = ctk.CTkButton(
+            item_frame,
+            text="✕",
+            command=lambda a=anomaly: self._dismiss_anomaly_alert(a),
+            width=30,
+            height=30,
+            fg_color="transparent",
+            hover_color=hover_color,
+            text_color=text_color,
+        )
+        dismiss_btn.grid(row=0, column=2, padx=10, pady=10)
+
+    def _dismiss_anomaly_alert(self, anomaly: Dict[str, Any]):
+        """Dismiss an anomaly alert.
+
+        Args:
+            anomaly: Anomaly dictionary to dismiss
+        """
+        anomaly_type = anomaly.get("type", "unknown")
+        if anomaly_type == "new_process":
+            alert_key = ("anomaly", anomaly.get("process"), anomaly.get("pid"))
+        elif anomaly_type == "port_spike":
+            alert_key = ("anomaly", "spike", anomaly.get("current_count"))
+        else:
+            alert_key = ("anomaly", anomaly_type, str(anomaly))
+
+        self.dismissed_alerts.add(alert_key)
+
+        # Re-update alerts to reflect dismissal
+        suspicious_ports = [p for p in self.ports if self.classifier.is_suspicious(p)]
+        conflict_ports = [p for p in self.ports if self.classifier.has_conflict(p) or self.classifier.has_socket_issue(p)]
+        anomalies = self.anomaly_detector.get_anomalies() if self.anomaly_detector else []
+        self._update_alerts(suspicious_ports, conflict_ports, anomalies)
+
     def _dismiss_alert(self, port: Dict[str, Any], alert_type: str = "suspicious"):
         """Dismiss a single alert.
 
@@ -563,7 +698,8 @@ class DashboardView(ctk.CTkFrame):
         # Re-update alerts to reflect dismissal
         suspicious_ports = [p for p in self.ports if self.classifier.is_suspicious(p)]
         conflict_ports = [p for p in self.ports if self.classifier.has_conflict(p) or self.classifier.has_socket_issue(p)]
-        self._update_alerts(suspicious_ports, conflict_ports)
+        anomalies = self.anomaly_detector.get_anomalies() if self.anomaly_detector else []
+        self._update_alerts(suspicious_ports, conflict_ports, anomalies)
 
     def _dismiss_all_alerts(self):
         """Dismiss all current alerts."""
@@ -573,6 +709,18 @@ class DashboardView(ctk.CTkFrame):
                 self.dismissed_alerts.add(alert_key)
             if self.classifier.has_conflict(port) or self.classifier.has_socket_issue(port):
                 alert_key = ("conflict", port.get("port"), port.get("pid"))
+                self.dismissed_alerts.add(alert_key)
+
+        # Dismiss anomaly alerts
+        if self.anomaly_detector:
+            for anomaly in self.anomaly_detector.get_anomalies():
+                anomaly_type = anomaly.get("type", "unknown")
+                if anomaly_type == "new_process":
+                    alert_key = ("anomaly", anomaly.get("process"), anomaly.get("pid"))
+                elif anomaly_type == "port_spike":
+                    alert_key = ("anomaly", "spike", anomaly.get("current_count"))
+                else:
+                    alert_key = ("anomaly", anomaly_type, str(anomaly))
                 self.dismissed_alerts.add(alert_key)
 
         # Hide alerts section

@@ -12,6 +12,7 @@ from .components.navbar import NavigationBar
 from .components.dialogs import ResizableDivider
 from .services.port_scanner import PortScanner
 from .services.classifier import PortClassifier
+from .services.anomaly_detector import AnomalyDetector
 
 
 class PortManagerApp:
@@ -32,6 +33,7 @@ class PortManagerApp:
         # Initialize services
         self.port_scanner = PortScanner()
         self.classifier = PortClassifier()
+        self.anomaly_detector = AnomalyDetector()
 
         # Current view
         self.current_view: Optional[str] = None
@@ -122,6 +124,7 @@ class PortManagerApp:
                 self.content_frame,
                 port_scanner=self.port_scanner,
                 classifier=self.classifier,
+                anomaly_detector=self.anomaly_detector,
                 on_process_click=self._navigate_to_process,
             )
 
