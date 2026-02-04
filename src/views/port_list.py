@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     from ..services.port_scanner import PortScanner
     from ..services.classifier import PortClassifier
     from ..services.vulnerability_db import VulnerabilityDatabase
+    from ..services.custom_categories import CustomCategoriesService
 
 
 class PortListView(ctk.CTkFrame):
@@ -27,6 +28,7 @@ class PortListView(ctk.CTkFrame):
         port_scanner: "PortScanner",
         classifier: "PortClassifier",
         vulnerability_db: "VulnerabilityDatabase" = None,
+        custom_categories: "CustomCategoriesService" = None,
         on_command: Optional[Callable[[str], None]] = None,
         **kwargs
     ):
@@ -36,6 +38,7 @@ class PortListView(ctk.CTkFrame):
         self.port_scanner = port_scanner
         self.classifier = classifier
         self.vulnerability_db = vulnerability_db
+        self.custom_categories = custom_categories
         self.on_command = on_command
 
         self.ports: List[Dict[str, Any]] = []
@@ -110,6 +113,27 @@ class PortListView(ctk.CTkFrame):
         )
         self.time_filter_menu.grid(row=0, column=3, padx=5, pady=5)
 
+        # Custom category filter
+        self.category_var = ctk.StringVar(value="All Categories")
+        self.category_menu = ctk.CTkOptionMenu(
+            self.filter_frame,
+            values=self._get_category_options(),
+            variable=self.category_var,
+            command=self._on_filter_change,
+            width=140,
+        )
+        self.category_menu.grid(row=0, column=4, padx=5, pady=5)
+
+        # Manage categories button
+        self.manage_categories_btn = ctk.CTkButton(
+            self.filter_frame,
+            text="⚙",
+            command=self._on_manage_categories,
+            width=30,
+            height=28,
+        )
+        self.manage_categories_btn.grid(row=0, column=5, padx=(0, 5), pady=5)
+
         # Clear filters button
         self.clear_btn = ctk.CTkButton(
             self.filter_frame,
@@ -117,7 +141,7 @@ class PortListView(ctk.CTkFrame):
             command=self._clear_filters,
             width=100,
         )
-        self.clear_btn.grid(row=0, column=4, padx=5, pady=5)
+        self.clear_btn.grid(row=0, column=6, padx=5, pady=5)
 
         # Result count
         self.count_label = ctk.CTkLabel(
@@ -125,7 +149,7 @@ class PortListView(ctk.CTkFrame):
             text="0 ports found",
             font=ctk.CTkFont(size=12),
         )
-        self.count_label.grid(row=0, column=5, padx=10, pady=5)
+        self.count_label.grid(row=0, column=7, padx=10, pady=5)
 
         # Table headers
         self.headers_frame = ctk.CTkFrame(self)
@@ -363,6 +387,7 @@ class PortListView(ctk.CTkFrame):
         protocol = self.protocol_var.get()
         interface = self.interface_var.get()
         time_filter = self.time_filter_var.get()
+        category_filter = self.category_var.get()
 
         # Calculate time cutoff for time-based filter
         current_time = time.time()
@@ -375,6 +400,14 @@ class PortListView(ctk.CTkFrame):
         }
         if time_filter in time_filter_seconds:
             time_cutoff = current_time - time_filter_seconds[time_filter]
+
+        # Get the selected category object for filtering
+        selected_category = None
+        if category_filter != "All Categories" and self.custom_categories:
+            for cat in self.custom_categories.get_all_categories():
+                if cat.name == category_filter:
+                    selected_category = cat
+                    break
 
         self.filtered_ports = []
         for port in self.ports:
@@ -402,6 +435,11 @@ class PortListView(ctk.CTkFrame):
             if time_cutoff is not None:
                 first_seen = port.get("first_seen", 0)
                 if first_seen < time_cutoff:
+                    continue
+
+            # Custom category filter
+            if selected_category is not None:
+                if not selected_category.matches(port):
                     continue
 
             # Search filter (searches port number, process name, and process path)
@@ -874,8 +912,10 @@ class PortListView(ctk.CTkFrame):
             self._update_selected_ports_list()
             self._update_selection_count()
 
-        # Get process name for context menu
+        # Get port info for context menu
+        port_num = port.get("port", 0)
         process_name = port.get("process", "Unknown")
+        pid = port.get("pid", 0)
 
         # Count how many ports belong to this process
         process_port_count = sum(
@@ -889,25 +929,83 @@ class PortListView(ctk.CTkFrame):
                self.filtered_ports[idx].get("process") == process_name
         )
 
+        # Count selected ports for multi-selection context
+        selected_count = len(self.selected_indices)
+
         # Create context menu
         context_menu = tk.Menu(self.winfo_toplevel(), tearoff=0)
 
+        # === QUICK ACTIONS SECTION ===
+        # Release Port(s) option - works with multi-selection
+        if selected_count > 1:
+            context_menu.add_command(
+                label=f"Release {selected_count} Selected Ports",
+                command=self._on_release_click
+            )
+        else:
+            context_menu.add_command(
+                label=f"Release Port {port_num}",
+                command=self._on_release_click
+            )
+
+        context_menu.add_separator()
+
+        # === COPY OPTIONS SECTION ===
+        context_menu.add_command(
+            label=f"Copy Port Number ({port_num})",
+            command=lambda: self._copy_to_clipboard(str(port_num))
+        )
+        context_menu.add_command(
+            label=f"Copy Process Name ({process_name})",
+            command=lambda: self._copy_to_clipboard(process_name)
+        )
+        context_menu.add_command(
+            label=f"Copy PID ({pid})",
+            command=lambda: self._copy_to_clipboard(str(pid))
+        )
+
+        # Copy all selected ports if multiple selected
+        if selected_count > 1:
+            context_menu.add_command(
+                label=f"Copy {selected_count} Selected Port Numbers",
+                command=self._copy_selected_ports
+            )
+
+        context_menu.add_separator()
+
+        # === VIEW/FILTER OPTIONS SECTION ===
+        context_menu.add_command(
+            label="View Connection Details",
+            command=lambda p=port: self._show_connection_details(None, p)
+        )
+
+        context_menu.add_command(
+            label="View Process Details",
+            command=lambda: self._show_process_details(port)
+        )
+
+        context_menu.add_separator()
+
+        context_menu.add_command(
+            label=f"Filter by '{process_name}'",
+            command=lambda: self._filter_by_process(process_name)
+        )
+
+        context_menu.add_separator()
+
+        # === SELECTION OPTIONS SECTION ===
         # Add "Select all ports for this process" option
         if process_port_count > 1:
             if selected_process_ports < process_port_count:
                 context_menu.add_command(
-                    label=f"Select all ports for '{process_name}' ({process_port_count})",
+                    label=f"Select All Ports for '{process_name}' ({process_port_count})",
                     command=lambda: self._select_ports_for_process(process_name)
                 )
             if selected_process_ports > 0:
                 context_menu.add_command(
-                    label=f"Deselect all ports for '{process_name}'",
+                    label=f"Deselect All Ports for '{process_name}'",
                     command=lambda: self._deselect_ports_for_process(process_name)
                 )
-
-        # Add separator and other options
-        if process_port_count > 1:
-            context_menu.add_separator()
 
         context_menu.add_command(
             label="Select All (Ctrl+A)",
@@ -920,7 +1018,7 @@ class PortListView(ctk.CTkFrame):
                 command=self._clear_all_selection
             )
 
-        # Display the context menu
+        # Display the context menu at cursor position
         try:
             context_menu.tk_popup(event.x_root, event.y_root)
         finally:
@@ -1247,4 +1345,143 @@ class PortListView(ctk.CTkFrame):
         self.protocol_var.set("All")
         self.interface_var.set("All")
         self.time_filter_var.set("All time")
+        self.category_var.set("All Categories")
+        self._apply_filters()
+
+    def _copy_to_clipboard(self, text: str):
+        """Copy text to clipboard.
+
+        Args:
+            text: Text to copy to clipboard
+        """
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(text)
+            # Show brief feedback by updating window title temporarily
+            root = self.winfo_toplevel()
+            original_title = root.title()
+            root.title(f"✓ Copied: {text[:30]}...")
+            root.after(1500, lambda: root.title(original_title))
+        except Exception:
+            pass
+
+    def _copy_selected_ports(self):
+        """Copy all selected port numbers to clipboard."""
+        port_numbers = []
+        for idx in sorted(self.selected_indices):
+            if 0 <= idx < len(self.filtered_ports):
+                port_numbers.append(str(self.filtered_ports[idx].get("port", "")))
+
+        if port_numbers:
+            text = ", ".join(port_numbers)
+            self._copy_to_clipboard(text)
+
+    def _filter_by_process(self, process_name: str):
+        """Filter the port list to show only ports for a specific process.
+
+        Args:
+            process_name: Name of the process to filter by
+        """
+        self.search_var.set(process_name)
+        self._apply_filters()
+
+        # Send filter command to CLI panel
+        if self.on_command:
+            from ..utils.platform import get_platform
+            if get_platform() == "windows":
+                cmd = f'netstat -ano | findstr "{process_name}"'
+            else:
+                cmd = f'netstat -tlnp | grep "{process_name}"'
+            self.on_command(cmd)
+
+    def _show_process_details(self, port: Dict[str, Any]):
+        """Show detailed information about a process.
+
+        Args:
+            port: Port dictionary containing process info
+        """
+        from ..components.dialogs import ProcessDetailsDialog
+
+        pid = port.get("pid", 0)
+        process_name = port.get("process", "Unknown")
+        process_path = port.get("process_path", "")
+
+        # Get additional process info using psutil
+        import psutil
+        process_info = {
+            "name": process_name,
+            "pid": pid,
+            "path": process_path,
+        }
+
+        try:
+            if pid:
+                proc = psutil.Process(pid)
+                process_info["username"] = proc.username()
+                process_info["create_time"] = proc.create_time()
+                process_info["status"] = proc.status()
+                process_info["memory_percent"] = proc.memory_percent()
+                process_info["cpu_percent"] = proc.cpu_percent(interval=0.1)
+                process_info["num_threads"] = proc.num_threads()
+
+                # Count how many ports this process is using
+                port_count = sum(
+                    1 for p in self.filtered_ports if p.get("pid") == pid
+                )
+                process_info["port_count"] = port_count
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            pass
+
+        # Send ps command to CLI panel
+        if self.on_command:
+            from ..utils.platform import get_platform
+            if get_platform() == "windows":
+                cmd = f"tasklist /FI \"PID eq {pid}\" /V"
+            else:
+                cmd = f"ps -p {pid} -o pid,user,%cpu,%mem,command"
+            self.on_command(cmd)
+
+        ProcessDetailsDialog(
+            self.winfo_toplevel(),
+            process_info=process_info,
+        )
+
+    def _get_category_options(self) -> List[str]:
+        """Get list of category names for the dropdown.
+
+        Returns:
+            List of category names starting with 'All Categories'
+        """
+        options = ["All Categories"]
+        if self.custom_categories:
+            for cat in self.custom_categories.get_all_categories():
+                options.append(cat.name)
+        return options
+
+    def _refresh_category_dropdown(self):
+        """Refresh the category dropdown with current categories."""
+        options = self._get_category_options()
+        self.category_menu.configure(values=options)
+
+        # Reset to "All Categories" if current selection is no longer valid
+        current = self.category_var.get()
+        if current not in options:
+            self.category_var.set("All Categories")
+
+    def _on_manage_categories(self):
+        """Open the category management dialog."""
+        if not self.custom_categories:
+            return
+
+        from ..components.dialogs import CategoryManagementDialog
+
+        CategoryManagementDialog(
+            self.winfo_toplevel(),
+            custom_categories=self.custom_categories,
+            on_categories_changed=self._on_categories_changed,
+        )
+
+    def _on_categories_changed(self):
+        """Handle changes to custom categories."""
+        self._refresh_category_dropdown()
         self._apply_filters()

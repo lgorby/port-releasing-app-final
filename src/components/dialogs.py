@@ -1490,6 +1490,167 @@ class ConnectionDetailsDialog(ctk.CTkToplevel):
         self.destroy()
 
 
+class ProcessDetailsDialog(ctk.CTkToplevel):
+    """Dialog for displaying detailed process information."""
+
+    def __init__(
+        self,
+        parent,
+        process_info: dict,
+        on_close: Optional[Callable[[], None]] = None,
+        **kwargs
+    ):
+        """Initialize the process details dialog.
+
+        Args:
+            parent: Parent widget
+            process_info: Dictionary with process information
+            on_close: Callback when dialog is closed
+        """
+        super().__init__(parent, **kwargs)
+
+        self.process_info = process_info
+        self.on_close = on_close
+
+        pid = process_info.get("pid", 0)
+        name = process_info.get("name", "Unknown")
+
+        self.title(f"Process Details - {name} (PID: {pid})")
+        self.geometry("500x450")
+        self.resizable(True, True)
+        self.minsize(400, 350)
+
+        # Center the dialog
+        self.transient(parent)
+        self.grab_set()
+
+        self._setup_ui()
+
+    def _setup_ui(self):
+        """Set up the dialog UI."""
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=1)
+
+        # Header frame
+        header_frame = ctk.CTkFrame(self, fg_color=("#2196F3", "#1976D2"), corner_radius=0)
+        header_frame.grid(row=0, column=0, sticky="ew")
+        header_frame.grid_columnconfigure(0, weight=1)
+
+        name = self.process_info.get("name", "Unknown")
+        pid = self.process_info.get("pid", 0)
+
+        header_label = ctk.CTkLabel(
+            header_frame,
+            text=f"Process: {name}",
+            font=ctk.CTkFont(size=16, weight="bold"),
+            text_color="white",
+        )
+        header_label.grid(row=0, column=0, pady=10)
+
+        pid_label = ctk.CTkLabel(
+            header_frame,
+            text=f"PID: {pid}",
+            font=ctk.CTkFont(size=12),
+            text_color="white",
+        )
+        pid_label.grid(row=1, column=0, pady=(0, 10))
+
+        # Main content frame
+        content_frame = ctk.CTkFrame(self)
+        content_frame.grid(row=1, column=0, sticky="nsew", padx=15, pady=10)
+        content_frame.grid_columnconfigure(1, weight=1)
+
+        # Process details
+        row = 0
+        details = [
+            ("Name", self.process_info.get("name", "Unknown")),
+            ("PID", str(self.process_info.get("pid", 0))),
+            ("Path", self.process_info.get("path", "N/A")),
+            ("Username", self.process_info.get("username", "N/A")),
+            ("Status", self.process_info.get("status", "N/A")),
+            ("CPU %", f"{self.process_info.get('cpu_percent', 0):.1f}%"),
+            ("Memory %", f"{self.process_info.get('memory_percent', 0):.1f}%"),
+            ("Threads", str(self.process_info.get("num_threads", "N/A"))),
+            ("Ports Used", str(self.process_info.get("port_count", "N/A"))),
+        ]
+
+        # Format create time if available
+        create_time = self.process_info.get("create_time")
+        if create_time:
+            from datetime import datetime
+            try:
+                dt = datetime.fromtimestamp(create_time)
+                details.append(("Started", dt.strftime("%Y-%m-%d %H:%M:%S")))
+            except Exception:
+                pass
+
+        for label_text, value in details:
+            if value and value != "N/A":
+                label = ctk.CTkLabel(
+                    content_frame,
+                    text=f"{label_text}:",
+                    font=ctk.CTkFont(size=12, weight="bold"),
+                    anchor="w",
+                )
+                label.grid(row=row, column=0, padx=10, pady=5, sticky="w")
+
+                value_label = ctk.CTkLabel(
+                    content_frame,
+                    text=str(value),
+                    font=ctk.CTkFont(size=12),
+                    anchor="w",
+                    wraplength=300,
+                )
+                value_label.grid(row=row, column=1, padx=10, pady=5, sticky="ew")
+                row += 1
+
+        # Buttons frame
+        btn_frame = ctk.CTkFrame(self, fg_color="transparent")
+        btn_frame.grid(row=2, column=0, pady=15)
+
+        # Copy path button
+        path = self.process_info.get("path", "")
+        if path:
+            copy_path_btn = ctk.CTkButton(
+                btn_frame,
+                text="Copy Path",
+                command=lambda: self._copy_to_clipboard(path),
+                width=100,
+                fg_color="transparent",
+                border_width=1,
+                text_color=("#1976D2", "#64B5F6"),
+                border_color=("#1976D2", "#64B5F6"),
+                hover_color=("#E3F2FD", "#1E3A5F"),
+            )
+            copy_path_btn.grid(row=0, column=0, padx=10)
+
+        close_btn = ctk.CTkButton(
+            btn_frame,
+            text="Close",
+            command=self._on_close_proc,
+            width=100,
+        )
+        close_btn.grid(row=0, column=1, padx=10)
+
+    def _copy_to_clipboard(self, text: str):
+        """Copy text to clipboard."""
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(text)
+            # Show brief feedback
+            original_title = self.title()
+            self.title("✓ Copied to clipboard!")
+            self.after(1500, lambda: self.title(original_title))
+        except Exception:
+            pass
+
+    def _on_close_proc(self):
+        """Handle close button click."""
+        if self.on_close:
+            self.on_close()
+        self.destroy()
+
+
 class CategoryManagementDialog(ctk.CTkToplevel):
     """Dialog for managing custom port categories."""
 
@@ -2169,3 +2330,140 @@ class AddRuleDialog(ctk.CTkToplevel):
             self.on_confirm(rule_type, pattern)
 
         self.destroy()
+
+
+class KeyboardShortcutsDialog(ctk.CTkToplevel):
+    """Dialog showing available keyboard shortcuts."""
+
+    def __init__(self, parent, **kwargs):
+        """Initialize the keyboard shortcuts dialog.
+
+        Args:
+            parent: Parent widget
+        """
+        super().__init__(parent, **kwargs)
+
+        self.title("Keyboard Shortcuts")
+        self.geometry("500x450")
+        self.resizable(False, False)
+
+        self.transient(parent)
+        self.grab_set()
+
+        # Bind Escape to close
+        self.bind("<Escape>", lambda e: self.destroy())
+
+        self._setup_ui()
+
+        # Center the dialog on parent
+        self.update_idletasks()
+        parent_x = parent.winfo_rootx()
+        parent_y = parent.winfo_rooty()
+        parent_width = parent.winfo_width()
+        parent_height = parent.winfo_height()
+        dialog_width = self.winfo_width()
+        dialog_height = self.winfo_height()
+        x = parent_x + (parent_width - dialog_width) // 2
+        y = parent_y + (parent_height - dialog_height) // 2
+        self.geometry(f"+{x}+{y}")
+
+    def _setup_ui(self):
+        """Set up the dialog UI."""
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=1)
+
+        # Title
+        title_frame = ctk.CTkFrame(self, fg_color="transparent")
+        title_frame.grid(row=0, column=0, sticky="ew", padx=20, pady=(20, 10))
+
+        title_label = ctk.CTkLabel(
+            title_frame,
+            text="⌨️ Keyboard Shortcuts",
+            font=ctk.CTkFont(size=18, weight="bold"),
+        )
+        title_label.grid(row=0, column=0, sticky="w")
+
+        hint_label = ctk.CTkLabel(
+            title_frame,
+            text="Press F1 anytime to show this help",
+            font=ctk.CTkFont(size=11),
+            text_color="#9E9E9E",
+        )
+        hint_label.grid(row=1, column=0, sticky="w")
+
+        # Shortcuts list in scrollable frame
+        shortcuts_frame = ctk.CTkScrollableFrame(self)
+        shortcuts_frame.grid(row=1, column=0, sticky="nsew", padx=20, pady=10)
+        shortcuts_frame.grid_columnconfigure(0, weight=1)
+        shortcuts_frame.grid_columnconfigure(1, weight=0)
+
+        # Define shortcuts
+        shortcuts = [
+            ("Navigation", None),  # Section header
+            ("F5", "Refresh port data"),
+            ("Ctrl+F", "Focus search box"),
+            ("↑ / ↓", "Navigate between rows"),
+            ("Escape", "Close dialog / Clear search"),
+
+            ("Selection", None),  # Section header
+            ("Ctrl+A", "Select all visible rows"),
+            ("Ctrl+Click", "Toggle individual selection"),
+            ("Shift+Click", "Range selection"),
+            ("Ctrl+Shift+P", "Select all ports for current process"),
+
+            ("Actions", None),  # Section header
+            ("Enter", "Show connection details for selected port"),
+            ("Delete / Ctrl+D", "Release selected port(s)"),
+
+            ("Application", None),  # Section header
+            ("F1", "Show this help dialog"),
+        ]
+
+        row = 0
+        for shortcut, description in shortcuts:
+            if description is None:
+                # Section header
+                if row > 0:
+                    # Add spacing before section
+                    spacer = ctk.CTkFrame(shortcuts_frame, height=10, fg_color="transparent")
+                    spacer.grid(row=row, column=0, columnspan=2, sticky="ew")
+                    row += 1
+
+                header = ctk.CTkLabel(
+                    shortcuts_frame,
+                    text=shortcut,
+                    font=ctk.CTkFont(size=13, weight="bold"),
+                    text_color=("#2196F3", "#64B5F6"),
+                )
+                header.grid(row=row, column=0, columnspan=2, sticky="w", pady=(5, 5))
+            else:
+                # Shortcut row
+                key_label = ctk.CTkLabel(
+                    shortcuts_frame,
+                    text=shortcut,
+                    font=ctk.CTkFont(family="Consolas", size=12),
+                    fg_color=("#E8E8E8", "#383838"),
+                    corner_radius=4,
+                    padx=8,
+                    pady=2,
+                )
+                key_label.grid(row=row, column=0, sticky="w", pady=3)
+
+                desc_label = ctk.CTkLabel(
+                    shortcuts_frame,
+                    text=description,
+                    font=ctk.CTkFont(size=12),
+                    anchor="w",
+                )
+                desc_label.grid(row=row, column=1, sticky="w", padx=(15, 0), pady=3)
+
+            row += 1
+
+        # Close button
+        close_btn = ctk.CTkButton(
+            self,
+            text="Close",
+            command=self.destroy,
+            width=100,
+        )
+        close_btn.grid(row=2, column=0, pady=15)
