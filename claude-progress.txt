@@ -1241,3 +1241,81 @@ python test_platform_detection.py
 - Tkinter cleanup warnings are harmless (occur during test teardown)
 - All changes committed to git
 
+## Session 19 - 2026-02-04
+
+### Features Completed:
+45. Feature #62: Multi-row selection support - PASSED
+    - Added selected_indices set and last_selected_index tracking
+    - Implemented Ctrl+click for individual multi-select
+    - Implemented Shift+click for range selection
+    - Implemented Ctrl+A for select all visible rows
+    - Added selection count display (e.g., '384 ports found (3 selected)')
+    - Visual highlighting for multiple selected rows (blue #2196F3)
+    - Selection persists after sorting and filtering by port identity
+    - All 9 unit tests passed
+
+46. Feature #63: Select all ports for a process (tree selection) - PASSED
+    - Added right-click context menu with process selection options
+    - Menu shows "Select all ports for 'process' (count)" option
+    - Menu shows "Deselect all ports for 'process'" option
+    - Implemented _select_ports_for_process method
+    - Implemented _deselect_ports_for_process method
+    - Added Ctrl+Shift+P keyboard shortcut for process selection
+    - Works with multi-row selection (adds to existing selection)
+    - All verification tests passed
+
+### Current Status:
+- 63/78 features passing (updated after marking #62, #63 as passing)
+- Features #62, #63 verified and marked passing
+
+### Test Files Added:
+- test_feature_62_multiselect.py - Comprehensive multi-select tests
+- test_feature_62_quick.py - Quick verification of data structures
+- test_feature_62_visual.py - Visual verification with screenshots
+- test_feature_63_process_select.py - Process selection unit tests
+- test_feature_63_visual.py - Process selection visual verification
+
+### Screenshots Added:
+- screenshots/feature_62_initial.png - Initial state, no selection
+- screenshots/feature_62_single_select.png - Single row selected
+- screenshots/feature_62_ctrl_multiselect.png - Multiple rows selected via Ctrl+click
+- screenshots/feature_62_shift_range.png - Range selected via Shift+click
+- screenshots/feature_62_select_all.png - All rows selected via Ctrl+A
+- screenshots/feature_63_initial.png - Port list initial state
+- screenshots/feature_63_process_selected.png - All svchost.exe ports selected (17)
+- screenshots/feature_63_process_deselected.png - After deselecting process
+- screenshots/feature_63_after_shortcut.png - After Ctrl+Shift+P shortcut
+- screenshots/feature_63_combined_selection.png - Multi-select with process selection
+
+### Code Changes Made:
+
+**src/views/port_list.py:**
+Multi-row selection (Feature #62):
+- Added selected_indices: set for tracking selected row indices
+- Added last_selected_index: int for Shift+click range selection
+- Added selected_ports_list: List[Dict] for selected port data
+- Modified _on_row_click() to handle Ctrl+click and Shift+click modifiers
+- Added _clear_selection_highlighting() method
+- Added _update_selected_ports_list() method
+- Added _update_selection_count() method - updates count label
+- Added _on_select_all() method - handles Ctrl+A
+- Modified _update_list() to preserve selection across sort/filter
+- Added Ctrl+A binding to winfo_toplevel()
+
+Process selection (Feature #63):
+- Added right-click binding (Button-3) to rows and labels
+- Added _on_row_right_click() method - shows context menu
+- Added _select_ports_for_process(process_name) method
+- Added _deselect_ports_for_process(process_name) method
+- Added _clear_all_selection() method
+- Added _on_select_process() method - handles Ctrl+Shift+P
+- Added Ctrl+Shift+P binding for process selection
+
+### Technical Notes:
+- Ctrl key detected via event.state bitwise AND with 0x4
+- Shift key detected via event.state bitwise AND with 0x1
+- Selection preserved by tracking port identity (port, pid, protocol tuple)
+- Context menu uses tkinter.Menu with tk_popup()
+- Process selection integrates with existing multi-select
+- All changes committed to git
+
