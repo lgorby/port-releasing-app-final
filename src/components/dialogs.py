@@ -1488,3 +1488,684 @@ class ConnectionDetailsDialog(ctk.CTkToplevel):
         if self.on_close:
             self.on_close()
         self.destroy()
+
+
+class CategoryManagementDialog(ctk.CTkToplevel):
+    """Dialog for managing custom port categories."""
+
+    # Predefined colors for color picker
+    PRESET_COLORS = [
+        "#F44336",  # Red
+        "#E91E63",  # Pink
+        "#9C27B0",  # Purple
+        "#673AB7",  # Deep Purple
+        "#3F51B5",  # Indigo
+        "#2196F3",  # Blue
+        "#03A9F4",  # Light Blue
+        "#00BCD4",  # Cyan
+        "#009688",  # Teal
+        "#4CAF50",  # Green
+        "#8BC34A",  # Light Green
+        "#CDDC39",  # Lime
+        "#FFEB3B",  # Yellow
+        "#FFC107",  # Amber
+        "#FF9800",  # Orange
+        "#FF5722",  # Deep Orange
+    ]
+
+    def __init__(
+        self,
+        parent,
+        categories_service,
+        on_close: Optional[Callable[[], None]] = None,
+        on_categories_changed: Optional[Callable[[], None]] = None,
+        **kwargs
+    ):
+        """Initialize the category management dialog.
+
+        Args:
+            parent: Parent widget
+            categories_service: CustomCategoriesService instance
+            on_close: Callback when dialog is closed
+            on_categories_changed: Callback when categories are modified
+        """
+        super().__init__(parent, **kwargs)
+
+        self.categories_service = categories_service
+        self.on_close = on_close
+        self.on_categories_changed = on_categories_changed
+        self.selected_category_id = None
+
+        self.title("Manage Custom Categories")
+        self.geometry("800x600")
+        self.resizable(True, True)
+        self.minsize(700, 500)
+
+        # Center the dialog
+        self.transient(parent)
+        self.grab_set()
+
+        self._setup_ui()
+        self._refresh_category_list()
+
+    def _setup_ui(self):
+        """Set up the dialog UI."""
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_columnconfigure(1, weight=2)
+        self.grid_rowconfigure(1, weight=1)
+
+        # Header
+        header_frame = ctk.CTkFrame(self, fg_color=("#2196F3", "#1976D2"), corner_radius=0)
+        header_frame.grid(row=0, column=0, columnspan=2, sticky="ew")
+
+        header_label = ctk.CTkLabel(
+            header_frame,
+            text="Custom Port Categories",
+            font=ctk.CTkFont(size=18, weight="bold"),
+            text_color="white",
+        )
+        header_label.grid(row=0, column=0, pady=15, padx=20)
+
+        desc_label = ctk.CTkLabel(
+            header_frame,
+            text="Create categories to organize and filter ports by custom groupings",
+            font=ctk.CTkFont(size=12),
+            text_color="white",
+        )
+        desc_label.grid(row=1, column=0, pady=(0, 15), padx=20)
+
+        # Left panel - Category list
+        left_panel = ctk.CTkFrame(self)
+        left_panel.grid(row=1, column=0, sticky="nsew", padx=(10, 5), pady=10)
+        left_panel.grid_columnconfigure(0, weight=1)
+        left_panel.grid_rowconfigure(1, weight=1)
+
+        # Category list header
+        list_header = ctk.CTkFrame(left_panel, fg_color="transparent")
+        list_header.grid(row=0, column=0, sticky="ew", pady=(10, 5), padx=10)
+        list_header.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            list_header,
+            text="Categories",
+            font=ctk.CTkFont(size=14, weight="bold"),
+        ).grid(row=0, column=0, sticky="w")
+
+        # Add category button
+        add_btn = ctk.CTkButton(
+            list_header,
+            text="+ New",
+            command=self._on_add_category,
+            width=70,
+            height=28,
+            fg_color="#4CAF50",
+            hover_color="#388E3C",
+        )
+        add_btn.grid(row=0, column=1, sticky="e")
+
+        # Import defaults button
+        import_btn = ctk.CTkButton(
+            list_header,
+            text="Import Defaults",
+            command=self._on_import_defaults,
+            width=100,
+            height=28,
+        )
+        import_btn.grid(row=0, column=2, sticky="e", padx=(5, 0))
+
+        # Scrollable category list
+        self.category_list = ctk.CTkScrollableFrame(left_panel)
+        self.category_list.grid(row=1, column=0, sticky="nsew", padx=10, pady=5)
+        self.category_list.grid_columnconfigure(0, weight=1)
+
+        # Right panel - Category editor
+        self.right_panel = ctk.CTkFrame(self)
+        self.right_panel.grid(row=1, column=1, sticky="nsew", padx=(5, 10), pady=10)
+        self.right_panel.grid_columnconfigure(0, weight=1)
+        self.right_panel.grid_rowconfigure(3, weight=1)
+
+        # Editor title
+        self.editor_title = ctk.CTkLabel(
+            self.right_panel,
+            text="Select a category to edit",
+            font=ctk.CTkFont(size=14, weight="bold"),
+        )
+        self.editor_title.grid(row=0, column=0, pady=10, padx=15, sticky="w")
+
+        # Category name input
+        name_frame = ctk.CTkFrame(self.right_panel, fg_color="transparent")
+        name_frame.grid(row=1, column=0, sticky="ew", padx=15, pady=5)
+        name_frame.grid_columnconfigure(1, weight=1)
+
+        ctk.CTkLabel(name_frame, text="Name:").grid(row=0, column=0, sticky="w", padx=(0, 10))
+        self.name_entry = ctk.CTkEntry(name_frame, placeholder_text="Category name")
+        self.name_entry.grid(row=0, column=1, sticky="ew")
+
+        # Color picker
+        color_frame = ctk.CTkFrame(self.right_panel, fg_color="transparent")
+        color_frame.grid(row=2, column=0, sticky="ew", padx=15, pady=5)
+
+        ctk.CTkLabel(color_frame, text="Color:").grid(row=0, column=0, sticky="w", padx=(0, 10))
+
+        self.color_preview = ctk.CTkFrame(color_frame, width=30, height=30, corner_radius=5)
+        self.color_preview.grid(row=0, column=1, sticky="w")
+        self.selected_color = "#2196F3"
+        self.color_preview.configure(fg_color=self.selected_color)
+
+        # Color palette
+        palette_frame = ctk.CTkFrame(color_frame, fg_color="transparent")
+        palette_frame.grid(row=0, column=2, sticky="w", padx=10)
+
+        for i, color in enumerate(self.PRESET_COLORS):
+            col = i % 8
+            row = i // 8
+            color_btn = ctk.CTkButton(
+                palette_frame,
+                text="",
+                width=25,
+                height=25,
+                corner_radius=3,
+                fg_color=color,
+                hover_color=color,
+                command=lambda c=color: self._select_color(c),
+            )
+            color_btn.grid(row=row, column=col, padx=1, pady=1)
+
+        # Rules section
+        rules_header = ctk.CTkFrame(self.right_panel, fg_color="transparent")
+        rules_header.grid(row=3, column=0, sticky="new", padx=15, pady=(15, 5))
+        rules_header.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            rules_header,
+            text="Matching Rules",
+            font=ctk.CTkFont(size=12, weight="bold"),
+        ).grid(row=0, column=0, sticky="w")
+
+        add_rule_btn = ctk.CTkButton(
+            rules_header,
+            text="+ Add Rule",
+            command=self._on_add_rule,
+            width=80,
+            height=24,
+            font=ctk.CTkFont(size=11),
+        )
+        add_rule_btn.grid(row=0, column=1, sticky="e")
+
+        # Rules list
+        self.rules_list = ctk.CTkScrollableFrame(self.right_panel, height=150)
+        self.rules_list.grid(row=4, column=0, sticky="nsew", padx=15, pady=5)
+        self.rules_list.grid_columnconfigure(0, weight=1)
+
+        # Action buttons
+        action_frame = ctk.CTkFrame(self.right_panel, fg_color="transparent")
+        action_frame.grid(row=5, column=0, sticky="ew", padx=15, pady=15)
+
+        self.save_btn = ctk.CTkButton(
+            action_frame,
+            text="Save Changes",
+            command=self._on_save,
+            width=120,
+            fg_color="#4CAF50",
+            hover_color="#388E3C",
+            state="disabled",
+        )
+        self.save_btn.grid(row=0, column=0, padx=5)
+
+        self.delete_btn = ctk.CTkButton(
+            action_frame,
+            text="Delete Category",
+            command=self._on_delete,
+            width=120,
+            fg_color="#F44336",
+            hover_color="#D32F2F",
+            state="disabled",
+        )
+        self.delete_btn.grid(row=0, column=1, padx=5)
+
+        # Close button at bottom
+        close_btn = ctk.CTkButton(
+            self,
+            text="Close",
+            command=self._on_close_dialog,
+            width=100,
+        )
+        close_btn.grid(row=2, column=0, columnspan=2, pady=15)
+
+    def _refresh_category_list(self):
+        """Refresh the category list display."""
+        # Clear existing items
+        for widget in self.category_list.winfo_children():
+            widget.destroy()
+
+        categories = self.categories_service.get_all_categories()
+
+        if not categories:
+            empty_label = ctk.CTkLabel(
+                self.category_list,
+                text="No custom categories.\nClick '+ New' to create one.",
+                font=ctk.CTkFont(size=12),
+            )
+            empty_label.grid(row=0, column=0, pady=20)
+            return
+
+        for i, cat in enumerate(categories):
+            self._create_category_item(i, cat)
+
+    def _create_category_item(self, index: int, category):
+        """Create a category item in the list.
+
+        Args:
+            index: Row index
+            category: CustomCategory object
+        """
+        is_selected = category.id == self.selected_category_id
+        bg_color = ("#E3F2FD", "#1E3A5F") if is_selected else "transparent"
+
+        item_frame = ctk.CTkFrame(self.category_list, fg_color=bg_color, corner_radius=5)
+        item_frame.grid(row=index, column=0, sticky="ew", pady=2)
+        item_frame.grid_columnconfigure(1, weight=1)
+
+        # Color indicator
+        color_indicator = ctk.CTkFrame(
+            item_frame,
+            width=20,
+            height=20,
+            corner_radius=3,
+            fg_color=category.color,
+        )
+        color_indicator.grid(row=0, column=0, padx=(10, 5), pady=8)
+
+        # Category name
+        name_label = ctk.CTkLabel(
+            item_frame,
+            text=category.name,
+            font=ctk.CTkFont(size=12, weight="bold" if is_selected else "normal"),
+            anchor="w",
+        )
+        name_label.grid(row=0, column=1, sticky="w", padx=5)
+
+        # Rules count
+        rule_count = len(category.rules)
+        count_label = ctk.CTkLabel(
+            item_frame,
+            text=f"{rule_count} rule{'s' if rule_count != 1 else ''}",
+            font=ctk.CTkFont(size=10),
+            text_color="#9E9E9E",
+        )
+        count_label.grid(row=0, column=2, padx=10)
+
+        # Make the whole item clickable
+        for widget in [item_frame, color_indicator, name_label, count_label]:
+            widget.bind("<Button-1>", lambda e, cid=category.id: self._select_category(cid))
+
+    def _select_category(self, category_id: str):
+        """Select a category for editing.
+
+        Args:
+            category_id: ID of the category to select
+        """
+        self.selected_category_id = category_id
+        category = self.categories_service.get_category(category_id)
+
+        if category:
+            # Update editor
+            self.editor_title.configure(text=f"Editing: {category.name}")
+            self.name_entry.delete(0, "end")
+            self.name_entry.insert(0, category.name)
+            self._select_color(category.color)
+            self._refresh_rules_list(category)
+
+            # Enable buttons
+            self.save_btn.configure(state="normal")
+            self.delete_btn.configure(state="normal")
+
+        self._refresh_category_list()
+
+    def _select_color(self, color: str):
+        """Select a color.
+
+        Args:
+            color: Hex color code
+        """
+        self.selected_color = color
+        self.color_preview.configure(fg_color=color)
+
+    def _refresh_rules_list(self, category):
+        """Refresh the rules list for a category.
+
+        Args:
+            category: CustomCategory object
+        """
+        # Clear existing items
+        for widget in self.rules_list.winfo_children():
+            widget.destroy()
+
+        if not category.rules:
+            empty_label = ctk.CTkLabel(
+                self.rules_list,
+                text="No rules. Click '+ Add Rule' to create one.",
+                font=ctk.CTkFont(size=11),
+            )
+            empty_label.grid(row=0, column=0, pady=10)
+            return
+
+        for i, rule in enumerate(category.rules):
+            self._create_rule_item(i, rule)
+
+    def _create_rule_item(self, index: int, rule: dict):
+        """Create a rule item in the list.
+
+        Args:
+            index: Row index
+            rule: Rule dictionary
+        """
+        rule_frame = ctk.CTkFrame(self.rules_list, corner_radius=5)
+        rule_frame.grid(row=index, column=0, sticky="ew", pady=2)
+        rule_frame.grid_columnconfigure(1, weight=1)
+
+        # Rule type badge
+        type_colors = {
+            "port": "#4CAF50",
+            "port_range": "#2196F3",
+            "process": "#FF9800",
+        }
+        rule_type = rule.get("rule_type", "")
+        badge_color = type_colors.get(rule_type, "#9E9E9E")
+
+        badge = ctk.CTkLabel(
+            rule_frame,
+            text=rule_type.upper(),
+            font=ctk.CTkFont(size=10, weight="bold"),
+            text_color="white",
+            fg_color=badge_color,
+            corner_radius=3,
+            width=80,
+        )
+        badge.grid(row=0, column=0, padx=10, pady=8)
+
+        # Pattern
+        pattern_label = ctk.CTkLabel(
+            rule_frame,
+            text=rule.get("pattern", ""),
+            font=ctk.CTkFont(size=12),
+            anchor="w",
+        )
+        pattern_label.grid(row=0, column=1, sticky="w", padx=5)
+
+        # Delete button
+        delete_btn = ctk.CTkButton(
+            rule_frame,
+            text="✕",
+            command=lambda idx=index: self._on_delete_rule(idx),
+            width=28,
+            height=28,
+            fg_color="transparent",
+            hover_color="#FFEBEE",
+            text_color="#F44336",
+        )
+        delete_btn.grid(row=0, column=2, padx=5)
+
+    def _on_add_category(self):
+        """Handle add category button click."""
+        category = self.categories_service.create_category(
+            name="New Category",
+            color="#2196F3",
+            description="",
+        )
+        self._select_category(category.id)
+        self._notify_changes()
+
+    def _on_import_defaults(self):
+        """Import default category templates."""
+        count = self.categories_service.import_default_categories()
+        self._refresh_category_list()
+        self._notify_changes()
+
+    def _on_add_rule(self):
+        """Handle add rule button click."""
+        if not self.selected_category_id:
+            return
+
+        # Show rule creation dialog
+        AddRuleDialog(
+            self,
+            on_confirm=self._add_rule,
+        )
+
+    def _add_rule(self, rule_type: str, pattern: str):
+        """Add a rule to the selected category.
+
+        Args:
+            rule_type: Type of rule
+            pattern: Pattern to match
+        """
+        if not self.selected_category_id:
+            return
+
+        self.categories_service.add_rule_to_category(
+            self.selected_category_id,
+            rule_type,
+            pattern,
+        )
+
+        category = self.categories_service.get_category(self.selected_category_id)
+        if category:
+            self._refresh_rules_list(category)
+        self._refresh_category_list()
+        self._notify_changes()
+
+    def _on_delete_rule(self, rule_index: int):
+        """Delete a rule from the selected category.
+
+        Args:
+            rule_index: Index of the rule to delete
+        """
+        if not self.selected_category_id:
+            return
+
+        self.categories_service.remove_rule_from_category(
+            self.selected_category_id,
+            rule_index,
+        )
+
+        category = self.categories_service.get_category(self.selected_category_id)
+        if category:
+            self._refresh_rules_list(category)
+        self._refresh_category_list()
+        self._notify_changes()
+
+    def _on_save(self):
+        """Save changes to the selected category."""
+        if not self.selected_category_id:
+            return
+
+        name = self.name_entry.get().strip()
+        if not name:
+            return
+
+        self.categories_service.update_category(
+            self.selected_category_id,
+            name=name,
+            color=self.selected_color,
+        )
+
+        self._refresh_category_list()
+        self._notify_changes()
+
+    def _on_delete(self):
+        """Delete the selected category."""
+        if not self.selected_category_id:
+            return
+
+        # Show confirmation dialog
+        ConfirmationDialog(
+            self,
+            title="Delete Category",
+            message=f"Are you sure you want to delete this category?",
+            process_name="This action cannot be undone.",
+            on_confirm=self._do_delete,
+        )
+
+    def _do_delete(self):
+        """Actually delete the category after confirmation."""
+        if not self.selected_category_id:
+            return
+
+        self.categories_service.delete_category(self.selected_category_id)
+        self.selected_category_id = None
+
+        # Reset editor
+        self.editor_title.configure(text="Select a category to edit")
+        self.name_entry.delete(0, "end")
+        self._select_color("#2196F3")
+
+        # Clear rules list
+        for widget in self.rules_list.winfo_children():
+            widget.destroy()
+
+        # Disable buttons
+        self.save_btn.configure(state="disabled")
+        self.delete_btn.configure(state="disabled")
+
+        self._refresh_category_list()
+        self._notify_changes()
+
+    def _notify_changes(self):
+        """Notify that categories have been changed."""
+        if self.on_categories_changed:
+            self.on_categories_changed()
+
+    def _on_close_dialog(self):
+        """Handle close button click."""
+        if self.on_close:
+            self.on_close()
+        self.destroy()
+
+
+class AddRuleDialog(ctk.CTkToplevel):
+    """Dialog for adding a new rule to a category."""
+
+    def __init__(
+        self,
+        parent,
+        on_confirm: Optional[Callable[[str, str], None]] = None,
+        **kwargs
+    ):
+        """Initialize the add rule dialog.
+
+        Args:
+            parent: Parent widget
+            on_confirm: Callback with (rule_type, pattern) when confirmed
+        """
+        super().__init__(parent, **kwargs)
+
+        self.on_confirm = on_confirm
+
+        self.title("Add Matching Rule")
+        self.geometry("400x250")
+        self.resizable(False, False)
+
+        self.transient(parent)
+        self.grab_set()
+
+        self._setup_ui()
+
+    def _setup_ui(self):
+        """Set up the dialog UI."""
+        self.grid_columnconfigure(0, weight=1)
+
+        # Rule type selection
+        type_frame = ctk.CTkFrame(self, fg_color="transparent")
+        type_frame.grid(row=0, column=0, sticky="ew", padx=20, pady=(20, 10))
+
+        ctk.CTkLabel(
+            type_frame,
+            text="Rule Type:",
+            font=ctk.CTkFont(size=12),
+        ).grid(row=0, column=0, sticky="w")
+
+        self.rule_type_var = ctk.StringVar(value="port")
+        self.rule_type_menu = ctk.CTkOptionMenu(
+            type_frame,
+            values=["port", "port_range", "process"],
+            variable=self.rule_type_var,
+            command=self._on_type_change,
+            width=200,
+        )
+        self.rule_type_menu.grid(row=1, column=0, sticky="w", pady=5)
+
+        # Pattern input
+        pattern_frame = ctk.CTkFrame(self, fg_color="transparent")
+        pattern_frame.grid(row=1, column=0, sticky="ew", padx=20, pady=10)
+
+        self.pattern_label = ctk.CTkLabel(
+            pattern_frame,
+            text="Port Number:",
+            font=ctk.CTkFont(size=12),
+        )
+        self.pattern_label.grid(row=0, column=0, sticky="w")
+
+        self.pattern_entry = ctk.CTkEntry(
+            pattern_frame,
+            placeholder_text="e.g., 8080",
+            width=200,
+        )
+        self.pattern_entry.grid(row=1, column=0, sticky="w", pady=5)
+
+        # Help text
+        self.help_label = ctk.CTkLabel(
+            pattern_frame,
+            text="Enter a port number (e.g., 8080)",
+            font=ctk.CTkFont(size=10),
+            text_color="#9E9E9E",
+        )
+        self.help_label.grid(row=2, column=0, sticky="w")
+
+        # Buttons
+        btn_frame = ctk.CTkFrame(self, fg_color="transparent")
+        btn_frame.grid(row=2, column=0, pady=20)
+
+        ctk.CTkButton(
+            btn_frame,
+            text="Cancel",
+            command=self.destroy,
+            width=100,
+        ).grid(row=0, column=0, padx=10)
+
+        ctk.CTkButton(
+            btn_frame,
+            text="Add Rule",
+            command=self._on_add,
+            width=100,
+            fg_color="#4CAF50",
+            hover_color="#388E3C",
+        ).grid(row=0, column=1, padx=10)
+
+    def _on_type_change(self, value):
+        """Handle rule type change."""
+        if value == "port":
+            self.pattern_label.configure(text="Port Number:")
+            self.pattern_entry.configure(placeholder_text="e.g., 8080")
+            self.help_label.configure(text="Enter a port number (e.g., 8080)")
+        elif value == "port_range":
+            self.pattern_label.configure(text="Port Range:")
+            self.pattern_entry.configure(placeholder_text="e.g., 8000-8999")
+            self.help_label.configure(text="Enter a range (start-end, e.g., 8000-8999)")
+        elif value == "process":
+            self.pattern_label.configure(text="Process Pattern:")
+            self.pattern_entry.configure(placeholder_text="e.g., node* or python*")
+            self.help_label.configure(text="Use * for wildcard (e.g., node*, *sql*)")
+
+    def _on_add(self):
+        """Handle add button click."""
+        rule_type = self.rule_type_var.get()
+        pattern = self.pattern_entry.get().strip()
+
+        if not pattern:
+            return
+
+        if self.on_confirm:
+            self.on_confirm(rule_type, pattern)
+
+        self.destroy()

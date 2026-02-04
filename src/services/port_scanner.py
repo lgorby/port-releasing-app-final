@@ -104,20 +104,45 @@ class PortScanner:
             if raise_errors:
                 raise self.last_error
 
-        # Track conflicts and TIME_WAIT states
-        port_processes = {}  # (port, protocol) -> list of (pid, process, status)
+        # Track conflicts, TIME_WAIT states, and all connection details per port
+        port_connections = {}  # (port, protocol) -> list of connection details
         for port in ports:
             key = (port["port"], port["protocol"])
-            if key not in port_processes:
-                port_processes[key] = []
-            port_processes[key].append({
+            if key not in port_connections:
+                port_connections[key] = []
+
+            # Build detailed connection info
+            connection_detail = {
                 "pid": port["pid"],
                 "process": port["process"],
                 "status": port["status"],
                 "ip": port.get("ip", ""),
-            })
+                "local_address": port.get("local_address", ""),
+            }
 
-        # Remove duplicates based on port and protocol, but add conflict info
+            # Add remote address info if this is an established connection
+            if port.get("remote_address"):
+                remote_full = port["remote_address"]
+                # Parse remote IP and port
+                if ":" in remote_full:
+                    # Handle IPv6 addresses (like [::1]:port)
+                    if remote_full.startswith("["):
+                        bracket_end = remote_full.rfind("]")
+                        remote_ip = remote_full[1:bracket_end]
+                        remote_port = remote_full[bracket_end + 2:] if bracket_end + 2 < len(remote_full) else ""
+                    else:
+                        # IPv4: ip:port
+                        parts = remote_full.rsplit(":", 1)
+                        remote_ip = parts[0]
+                        remote_port = parts[1] if len(parts) > 1 else ""
+
+                    connection_detail["remote_address"] = remote_full
+                    connection_detail["remote_ip"] = remote_ip
+                    connection_detail["remote_port"] = remote_port
+
+            port_connections[key].append(connection_detail)
+
+        # Remove duplicates based on port and protocol, but add conflict info and connection details
         seen = set()
         unique_ports = []
         for port in ports:
@@ -126,7 +151,7 @@ class PortScanner:
                 seen.add(key)
 
                 # Add conflict information
-                port_entries = port_processes[key]
+                port_entries = port_connections[key]
                 unique_pids = set(e["pid"] for e in port_entries if e["pid"])
                 unique_processes = set(e["process"] for e in port_entries if e["process"] != "Unknown")
 
@@ -142,6 +167,16 @@ class PortScanner:
                 port["conflict_pids"] = list(unique_pids) if has_conflict else []
                 port["has_time_wait"] = has_time_wait
                 port["socket_states"] = list(set(states))
+
+                # Add all connection details for this port
+                port["connections"] = port_entries
+                port["connection_count"] = len(port_entries)
+
+                # Count established vs listening connections
+                established_count = sum(1 for e in port_entries if e["status"] == "ESTABLISHED")
+                listening_count = sum(1 for e in port_entries if e["status"] == "LISTEN")
+                port["established_count"] = established_count
+                port["listening_count"] = listening_count
 
                 unique_ports.append(port)
 
@@ -311,3 +346,26 @@ class PortScanner:
             {"label": "Last hour", "seconds": 60 * 60},
             {"label": "Last 24 hours", "seconds": 24 * 60 * 60},
         ]
+
+    @staticmethod
+    def reverse_dns_lookup(ip: str) -> str:
+        """
+        Perform reverse DNS lookup for an IP address.
+
+        Args:
+            ip: IP address to look up
+
+        Returns:
+            Hostname if found, or the original IP if lookup fails
+        """
+        import socket
+
+        # Skip lookup for special addresses
+        if not ip or ip in ("0.0.0.0", "::", "127.0.0.1", "::1"):
+            return ip
+
+        try:
+            hostname, _, _ = socket.gethostbyaddr(ip)
+            return hostname
+        except (socket.herror, socket.gaierror, OSError):
+            return ip
