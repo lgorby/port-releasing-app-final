@@ -859,3 +859,43 @@ python test_platform_detection.py
   - critical: #F44336 (red)
 - Port scanner detected 278-320 ports across tests
 - All changes committed to git
+
+## Session 14 - 2026-02-04
+
+### Features Completed:
+38. Feature #27: Protocol filter shows all protocols - PASSED
+    - Created test_feature_27_simple.py for verification
+    - Verified 'All' filter shows both TCP and UDP ports
+    - Tested with 249 real ports: 225 TCP + 24 UDP
+    - Verified filter logic: protocol != "All" check in _apply_filters()
+    - Verified switching between TCP/All correctly shows all ports
+
+39. Feature #28: Clear all filters button works - PASSED
+    - Created test_feature_28_clear_filters.py for verification
+    - Verified clear button exists and is bound to _clear_filters method
+    - Verified filters reduce ports: 297 total -> 6 after search+protocol filter
+    - Verified clear restores all 297 ports
+    - Verified method clears search_var and resets protocol_var to 'All'
+
+40. Feature #30: Search result count is displayed - PASSED
+    - Created test_feature_30_result_count.py for verification
+    - Verified count_label exists and displays 'X ports found' format
+    - Verified count updates when filters change: 324 total, 299 TCP, 25 UDP
+    - Verified search filter updates count: '135' shows 1 port
+    - Verified count_label is positioned in grid layout
+
+### Current Status:
+- 50/59 features passing (84.7%)
+- 5 features in progress (being worked on by other agents)
+
+### Test Files Added:
+- test_feature_27_simple.py - Protocol filter verification
+- test_feature_28_clear_filters.py - Clear filters button verification
+- test_feature_30_result_count.py - Search result count verification
+
+### Technical Notes:
+- Port scanner detected 249-324 ports across tests
+- Filter logic in _apply_filters() method works correctly
+- Clear filters resets search_var to "" and protocol_var to "All"
+- Count label updates via count_label.configure(text=f"{len(self.filtered_ports)} ports found")
+- All changes committed to git
