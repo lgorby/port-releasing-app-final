@@ -15,6 +15,7 @@ from .services.classifier import PortClassifier
 from .services.anomaly_detector import AnomalyDetector
 from .services.security_score import SecurityScore
 from .services.vulnerability_db import VulnerabilityDatabase
+from .services.custom_categories import CustomCategoriesService
 
 
 class PortManagerApp:
@@ -38,6 +39,7 @@ class PortManagerApp:
         self.classifier = PortClassifier(vulnerability_db=self.vulnerability_db)
         self.anomaly_detector = AnomalyDetector()
         self.security_score = SecurityScore(classifier=self.classifier)
+        self.custom_categories = CustomCategoriesService()
 
         # Current view
         self.current_view: Optional[str] = None
@@ -58,6 +60,9 @@ class PortManagerApp:
         self.cli_min_width = 200
         self.cli_max_width = 600
 
+        # Set up global keyboard shortcuts
+        self._setup_keyboard_shortcuts()
+
         # Configure grid for navbar
         self.root.grid_columnconfigure(0, weight=1)
         self.root.grid_rowconfigure(0, weight=0)  # Navbar
@@ -70,6 +75,7 @@ class PortManagerApp:
             on_port_list_click=self.show_port_list,
             on_theme_toggle=self.toggle_theme,
             on_refresh=self.refresh_data,
+            on_help=lambda: self._show_shortcuts_help(),
         )
         self.navbar.grid(row=0, column=0, sticky="ew", padx=10, pady=5)
 
@@ -154,6 +160,7 @@ class PortManagerApp:
                 port_scanner=self.port_scanner,
                 classifier=self.classifier,
                 vulnerability_db=self.vulnerability_db,
+                custom_categories=self.custom_categories,
                 on_command=self._add_command_to_history,
             )
 
@@ -216,6 +223,157 @@ class PortManagerApp:
         """Clear command history."""
         self.command_history.clear()
         self.cli_panel.clear_history()
+
+    def _setup_keyboard_shortcuts(self):
+        """Set up global keyboard shortcuts for the application."""
+        # F5 - Refresh data
+        self.root.bind("<F5>", self._on_f5_refresh)
+
+        # Ctrl+F - Focus search (when in port list view)
+        self.root.bind("<Control-f>", self._on_ctrl_f_search)
+        self.root.bind("<Control-F>", self._on_ctrl_f_search)
+
+        # Escape - Close dialogs or clear search focus
+        self.root.bind("<Escape>", self._on_escape)
+
+        # Delete / Ctrl+D - Initiate release for selected port
+        self.root.bind("<Delete>", self._on_delete_release)
+        self.root.bind("<Control-d>", self._on_delete_release)
+        self.root.bind("<Control-D>", self._on_delete_release)
+
+        # Arrow keys - Navigate between rows (when in port list)
+        self.root.bind("<Up>", self._on_arrow_up)
+        self.root.bind("<Down>", self._on_arrow_down)
+
+        # Enter - Activate/open details for selected row
+        self.root.bind("<Return>", self._on_enter_activate)
+
+        # F1 - Show keyboard shortcuts help
+        self.root.bind("<F1>", self._show_shortcuts_help)
+        self.root.bind("<Control-question>", self._show_shortcuts_help)
+
+        # Tab navigation is handled by CustomTkinter automatically
+
+    def _on_f5_refresh(self, event=None):
+        """Handle F5 key press to refresh data."""
+        self.refresh_data()
+        return "break"
+
+    def _on_ctrl_f_search(self, event=None):
+        """Handle Ctrl+F to focus search box."""
+        # Switch to port list view if not already there
+        if self.current_view != "port_list":
+            self.show_port_list()
+
+        # Focus the search entry
+        if self.port_list_view:
+            self.port_list_view.search_entry.focus_set()
+        return "break"
+
+    def _on_escape(self, event=None):
+        """Handle Escape key to close dialogs or clear search focus."""
+        # Check for open dialogs and close them
+        for widget in self.root.winfo_children():
+            if isinstance(widget, ctk.CTkToplevel):
+                widget.destroy()
+                return "break"
+
+        # If in port list view, clear search and unfocus
+        if self.current_view == "port_list" and self.port_list_view:
+            # Clear search if it has content
+            if self.port_list_view.search_var.get():
+                self.port_list_view.search_var.set("")
+            else:
+                # Unfocus search entry
+                self.root.focus_set()
+        return "break"
+
+    def _on_delete_release(self, event=None):
+        """Handle Delete or Ctrl+D to initiate release for selected port."""
+        if self.current_view == "port_list" and self.port_list_view:
+            if self.port_list_view.selected_port:
+                self.port_list_view._on_release_click()
+        return "break"
+
+    def _on_arrow_up(self, event=None):
+        """Handle Up arrow key to navigate to previous row."""
+        if self.current_view == "port_list" and self.port_list_view:
+            self._navigate_port_list_row(-1)
+        return "break"
+
+    def _on_arrow_down(self, event=None):
+        """Handle Down arrow key to navigate to next row."""
+        if self.current_view == "port_list" and self.port_list_view:
+            self._navigate_port_list_row(1)
+        return "break"
+
+    def _navigate_port_list_row(self, direction: int):
+        """Navigate to adjacent row in port list.
+
+        Args:
+            direction: -1 for up, 1 for down
+        """
+        plv = self.port_list_view
+        if not plv or not plv.filtered_ports:
+            return
+
+        # Determine current index
+        current_idx = plv.last_selected_index if plv.last_selected_index is not None else -1
+
+        # Calculate new index
+        new_idx = current_idx + direction
+
+        # Clamp to valid range
+        if new_idx < 0:
+            new_idx = 0
+        elif new_idx >= len(plv.filtered_ports):
+            new_idx = len(plv.filtered_ports) - 1
+
+        # Select the new row (simulating a click without modifiers)
+        if new_idx in plv.row_frames:
+            port = plv.filtered_ports[new_idx]
+            row_frame = plv.row_frames[new_idx]
+
+            # Clear previous selection
+            plv._clear_selection_highlighting()
+            plv.selected_indices = {new_idx}
+            plv.last_selected_index = new_idx
+            row_frame.configure(fg_color="#2196F3")
+
+            # Update state
+            plv._update_selected_ports_list()
+            plv._update_selection_count()
+            plv.selected_port = port
+            plv.selected_row_frame = row_frame
+            plv.release_btn.configure(state="normal")
+            plv.force_kill_btn.configure(state="normal")
+
+            # Send command to CLI panel
+            if plv.on_command:
+                from .utils.platform import get_kill_command
+                cmd = get_kill_command(port.get("pid", 0))
+                plv.on_command(cmd)
+
+            # Scroll to make the row visible
+            # Note: CustomTkinter ScrollableFrame doesn't have a built-in method for this,
+            # but the row should generally be visible if navigating one at a time
+
+    def _on_enter_activate(self, event=None):
+        """Handle Enter key to activate/show details for selected row."""
+        if self.current_view == "port_list" and self.port_list_view:
+            plv = self.port_list_view
+            if plv.selected_port:
+                # Show connection details for the selected port
+                class DummyEvent:
+                    pass
+                plv._show_connection_details(DummyEvent(), plv.selected_port)
+        return "break"
+
+    def _show_shortcuts_help(self, event=None):
+        """Show keyboard shortcuts help dialog."""
+        from .components.dialogs import KeyboardShortcutsDialog
+        KeyboardShortcutsDialog(self.root)
+        return "break"
 
     def run(self):
         """Start the application main loop."""

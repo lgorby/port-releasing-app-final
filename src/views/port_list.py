@@ -544,6 +544,11 @@ class PortListView(ctk.CTkFrame):
             vulnerability_info = self.vulnerability_db.get_vulnerability_summary(port)
             has_vulnerabilities = vulnerability_info is not None
 
+        # Check for custom categories
+        custom_category = None
+        if self.custom_categories:
+            custom_category = self.custom_categories.get_primary_category(port)
+
         colors = {
             "safe": "#4CAF50",
             "caution": "#FF9800",
@@ -593,11 +598,30 @@ class PortListView(ctk.CTkFrame):
         protocol_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
         protocol_label.bind("<Button-3>", right_click_handler)
 
-        # Process name with tooltip showing full path
-        process_label = ctk.CTkLabel(row_frame, text=port.get("process", ""), width=minwidths[2], anchor="w")
-        process_label.grid(row=0, column=2, padx=5, pady=5, sticky="ew")
+        # Process name with tooltip showing full path - use a frame for process + category badge
+        process_frame = ctk.CTkFrame(row_frame, fg_color="transparent")
+        process_frame.grid(row=0, column=2, padx=5, pady=5, sticky="ew")
+        process_frame.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
+        process_frame.bind("<Button-3>", right_click_handler)
+
+        process_label = ctk.CTkLabel(process_frame, text=port.get("process", ""), anchor="w")
+        process_label.pack(side="left")
         process_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
         process_label.bind("<Button-3>", right_click_handler)
+
+        # Add custom category badge if applicable
+        if custom_category:
+            category_badge = ctk.CTkLabel(
+                process_frame,
+                text=f" [{custom_category.name}]",
+                font=ctk.CTkFont(size=10),
+                text_color=custom_category.color,
+                anchor="w",
+            )
+            category_badge.pack(side="left", padx=(5, 0))
+            category_badge.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
+            category_badge.bind("<Button-3>", right_click_handler)
+            Tooltip(category_badge, f"Category: {custom_category.name}\n{custom_category.description}")
 
         # Add tooltip showing full executable path if available
         process_path = port.get("process_path", "")
@@ -1424,6 +1448,30 @@ class PortListView(ctk.CTkFrame):
                 process_info["cpu_percent"] = proc.cpu_percent(interval=0.1)
                 process_info["num_threads"] = proc.num_threads()
 
+                # Get memory info in MB
+                try:
+                    mem_info = proc.memory_info()
+                    process_info["memory_rss_mb"] = mem_info.rss / (1024 * 1024)
+                    process_info["memory_vms_mb"] = mem_info.vms / (1024 * 1024)
+                except Exception:
+                    pass
+
+                # Get command line arguments
+                try:
+                    cmdline = proc.cmdline()
+                    process_info["cmdline"] = " ".join(cmdline) if cmdline else ""
+                except Exception:
+                    pass
+
+                # Get parent process info
+                try:
+                    parent = proc.parent()
+                    if parent:
+                        process_info["parent_name"] = parent.name()
+                        process_info["parent_pid"] = parent.pid
+                except Exception:
+                    pass
+
                 # Count how many ports this process is using
                 port_count = sum(
                     1 for p in self.filtered_ports if p.get("pid") == pid
@@ -1444,6 +1492,7 @@ class PortListView(ctk.CTkFrame):
         ProcessDetailsDialog(
             self.winfo_toplevel(),
             process_info=process_info,
+            on_refresh=lambda: self._show_process_details(port),
         )
 
     def _get_category_options(self) -> List[str]:

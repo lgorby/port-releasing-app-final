@@ -1498,6 +1498,7 @@ class ProcessDetailsDialog(ctk.CTkToplevel):
         parent,
         process_info: dict,
         on_close: Optional[Callable[[], None]] = None,
+        on_refresh: Optional[Callable[[], None]] = None,
         **kwargs
     ):
         """Initialize the process details dialog.
@@ -1506,19 +1507,21 @@ class ProcessDetailsDialog(ctk.CTkToplevel):
             parent: Parent widget
             process_info: Dictionary with process information
             on_close: Callback when dialog is closed
+            on_refresh: Callback to refresh process info
         """
         super().__init__(parent, **kwargs)
 
         self.process_info = process_info
         self.on_close = on_close
+        self.on_refresh = on_refresh
 
         pid = process_info.get("pid", 0)
         name = process_info.get("name", "Unknown")
 
         self.title(f"Process Details - {name} (PID: {pid})")
-        self.geometry("500x450")
+        self.geometry("600x550")
         self.resizable(True, True)
-        self.minsize(400, 350)
+        self.minsize(500, 450)
 
         # Center the dialog
         self.transient(parent)
@@ -1555,24 +1558,45 @@ class ProcessDetailsDialog(ctk.CTkToplevel):
         )
         pid_label.grid(row=1, column=0, pady=(0, 10))
 
-        # Main content frame
-        content_frame = ctk.CTkFrame(self)
-        content_frame.grid(row=1, column=0, sticky="nsew", padx=15, pady=10)
+        # Main content frame with scrollable area
+        content_outer = ctk.CTkFrame(self)
+        content_outer.grid(row=1, column=0, sticky="nsew", padx=15, pady=10)
+        content_outer.grid_columnconfigure(0, weight=1)
+        content_outer.grid_rowconfigure(0, weight=1)
+
+        content_frame = ctk.CTkScrollableFrame(content_outer)
+        content_frame.grid(row=0, column=0, sticky="nsew")
         content_frame.grid_columnconfigure(1, weight=1)
 
-        # Process details
+        # Process details - build detailed list
         row = 0
         details = [
             ("Name", self.process_info.get("name", "Unknown")),
             ("PID", str(self.process_info.get("pid", 0))),
-            ("Path", self.process_info.get("path", "N/A")),
-            ("Username", self.process_info.get("username", "N/A")),
             ("Status", self.process_info.get("status", "N/A")),
-            ("CPU %", f"{self.process_info.get('cpu_percent', 0):.1f}%"),
-            ("Memory %", f"{self.process_info.get('memory_percent', 0):.1f}%"),
-            ("Threads", str(self.process_info.get("num_threads", "N/A"))),
-            ("Ports Used", str(self.process_info.get("port_count", "N/A"))),
+            ("Username", self.process_info.get("username", "N/A")),
         ]
+
+        # CPU and Memory usage
+        cpu = self.process_info.get('cpu_percent', 0)
+        if cpu is not None:
+            details.append(("CPU Usage", f"{cpu:.1f}%"))
+
+        mem_pct = self.process_info.get('memory_percent', 0)
+        if mem_pct is not None:
+            details.append(("Memory Usage", f"{mem_pct:.1f}%"))
+
+        # Memory in MB (more useful than percentage)
+        mem_rss = self.process_info.get('memory_rss_mb')
+        if mem_rss:
+            details.append(("Memory (RSS)", f"{mem_rss:.1f} MB"))
+
+        mem_vms = self.process_info.get('memory_vms_mb')
+        if mem_vms:
+            details.append(("Memory (VMS)", f"{mem_vms:.1f} MB"))
+
+        details.append(("Threads", str(self.process_info.get("num_threads", "N/A"))))
+        details.append(("Ports Used", str(self.process_info.get("port_count", "N/A"))))
 
         # Format create time if available
         create_time = self.process_info.get("create_time")
@@ -1584,6 +1608,22 @@ class ProcessDetailsDialog(ctk.CTkToplevel):
             except Exception:
                 pass
 
+        # Parent process
+        parent_name = self.process_info.get("parent_name")
+        parent_pid = self.process_info.get("parent_pid")
+        if parent_name and parent_pid:
+            details.append(("Parent Process", f"{parent_name} (PID: {parent_pid})"))
+
+        # Executable path
+        path = self.process_info.get("path", "")
+        if path:
+            details.append(("Executable Path", path))
+
+        # Command line (at the end since it can be long)
+        cmdline = self.process_info.get("cmdline", "")
+        if cmdline:
+            details.append(("Command Line", cmdline))
+
         for label_text, value in details:
             if value and value != "N/A":
                 label = ctk.CTkLabel(
@@ -1592,14 +1632,17 @@ class ProcessDetailsDialog(ctk.CTkToplevel):
                     font=ctk.CTkFont(size=12, weight="bold"),
                     anchor="w",
                 )
-                label.grid(row=row, column=0, padx=10, pady=5, sticky="w")
+                label.grid(row=row, column=0, padx=10, pady=5, sticky="nw")
 
+                # Use wraplength for long values
+                wrap = 350 if label_text in ("Command Line", "Executable Path") else 250
                 value_label = ctk.CTkLabel(
                     content_frame,
                     text=str(value),
                     font=ctk.CTkFont(size=12),
                     anchor="w",
-                    wraplength=300,
+                    justify="left",
+                    wraplength=wrap,
                 )
                 value_label.grid(row=row, column=1, padx=10, pady=5, sticky="ew")
                 row += 1
@@ -1608,8 +1651,19 @@ class ProcessDetailsDialog(ctk.CTkToplevel):
         btn_frame = ctk.CTkFrame(self, fg_color="transparent")
         btn_frame.grid(row=2, column=0, pady=15)
 
+        # Refresh button
+        if self.on_refresh:
+            refresh_btn = ctk.CTkButton(
+                btn_frame,
+                text="Refresh",
+                command=self._on_refresh,
+                width=100,
+                fg_color="#4CAF50",
+                hover_color="#388E3C",
+            )
+            refresh_btn.grid(row=0, column=0, padx=10)
+
         # Copy path button
-        path = self.process_info.get("path", "")
         if path:
             copy_path_btn = ctk.CTkButton(
                 btn_frame,
@@ -1622,7 +1676,7 @@ class ProcessDetailsDialog(ctk.CTkToplevel):
                 border_color=("#1976D2", "#64B5F6"),
                 hover_color=("#E3F2FD", "#1E3A5F"),
             )
-            copy_path_btn.grid(row=0, column=0, padx=10)
+            copy_path_btn.grid(row=0, column=1, padx=10)
 
         close_btn = ctk.CTkButton(
             btn_frame,
@@ -1630,7 +1684,7 @@ class ProcessDetailsDialog(ctk.CTkToplevel):
             command=self._on_close_proc,
             width=100,
         )
-        close_btn.grid(row=0, column=1, padx=10)
+        close_btn.grid(row=0, column=2, padx=10)
 
     def _copy_to_clipboard(self, text: str):
         """Copy text to clipboard."""
@@ -1643,6 +1697,12 @@ class ProcessDetailsDialog(ctk.CTkToplevel):
             self.after(1500, lambda: self.title(original_title))
         except Exception:
             pass
+
+    def _on_refresh(self):
+        """Handle refresh button click - close this dialog and reopen with fresh data."""
+        if self.on_refresh:
+            self.destroy()
+            self.on_refresh()
 
     def _on_close_proc(self):
         """Handle close button click."""
