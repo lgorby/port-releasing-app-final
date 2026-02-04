@@ -10,6 +10,8 @@ if TYPE_CHECKING:
     from ..services.port_scanner import PortScanner
     from ..services.classifier import PortClassifier
     from ..services.anomaly_detector import AnomalyDetector
+    from ..services.security_score import SecurityScore
+    from ..services.vulnerability_db import VulnerabilityDatabase
 
 
 class DashboardView(ctk.CTkFrame):
@@ -21,6 +23,8 @@ class DashboardView(ctk.CTkFrame):
         port_scanner: "PortScanner",
         classifier: "PortClassifier",
         anomaly_detector: "AnomalyDetector" = None,
+        security_score: "SecurityScore" = None,
+        vulnerability_db=None,
         on_process_click: Optional[Callable[[str], None]] = None,
         **kwargs
     ):
@@ -31,6 +35,8 @@ class DashboardView(ctk.CTkFrame):
             port_scanner: PortScanner service instance
             classifier: PortClassifier service instance
             anomaly_detector: AnomalyDetector service instance
+            security_score: SecurityScore service instance for security scoring
+            vulnerability_db: VulnerabilityDatabase service instance (optional)
             on_process_click: Callback when a process is clicked in statistics
                               Receives the process name as argument
         """
@@ -40,10 +46,13 @@ class DashboardView(ctk.CTkFrame):
         self.port_scanner = port_scanner
         self.classifier = classifier
         self.anomaly_detector = anomaly_detector
+        self.security_score_service = security_score
+        self.vulnerability_db = vulnerability_db
         self.on_process_click = on_process_click
         self.error_dialog: Optional["ErrorDialog"] = None
         self.ports: List[Dict[str, Any]] = []  # Store ports for statistics
         self.dismissed_alerts: set = set()  # Track dismissed alerts by port+pid
+        self.score_tooltip_visible: bool = False  # Track tooltip visibility
 
         self._setup_ui()
         self.refresh()
@@ -51,17 +60,28 @@ class DashboardView(ctk.CTkFrame):
     def _setup_ui(self):
         """Set up the dashboard UI."""
         self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(0, weight=0)  # Title and security score row
         self.grid_rowconfigure(1, weight=0)  # Cards row
         self.grid_rowconfigure(2, weight=0)  # Alerts section
         self.grid_rowconfigure(3, weight=1)  # Statistics section expands
 
+        # Header frame (title + security score)
+        self.header_frame = ctk.CTkFrame(self, fg_color="transparent")
+        self.header_frame.grid(row=0, column=0, sticky="ew", padx=20, pady=(20, 10))
+        self.header_frame.grid_columnconfigure(0, weight=1)
+        self.header_frame.grid_columnconfigure(1, weight=0)
+
         # Title
         title = ctk.CTkLabel(
-            self,
+            self.header_frame,
             text="Port Manager Dashboard",
             font=ctk.CTkFont(size=24, weight="bold"),
+            anchor="w",
         )
-        title.grid(row=0, column=0, pady=20)
+        title.grid(row=0, column=0, sticky="w")
+
+        # Security Score Widget (prominent display)
+        self._create_security_score_widget()
 
         # Statistics cards frame
         self.cards_frame = ctk.CTkFrame(self)
@@ -128,6 +148,277 @@ class DashboardView(ctk.CTkFrame):
         value_label.grid(row=1, column=0, pady=(5, 15))
 
         return {"frame": card, "value_label": value_label}
+
+    def _create_security_score_widget(self):
+        """Create the prominent security score display widget."""
+        # Security score container frame
+        self.score_frame = ctk.CTkFrame(
+            self.header_frame,
+            corner_radius=15,
+            fg_color="#2E7D32",  # Default green (good score)
+        )
+        self.score_frame.grid(row=0, column=1, sticky="e", padx=(20, 0))
+
+        # Inner container for content
+        score_inner = ctk.CTkFrame(self.score_frame, fg_color="transparent")
+        score_inner.pack(padx=15, pady=10)
+
+        # Score value display (large, prominent)
+        self.score_value_label = ctk.CTkLabel(
+            score_inner,
+            text="--",
+            font=ctk.CTkFont(size=36, weight="bold"),
+            text_color="white",
+        )
+        self.score_value_label.pack()
+
+        # Grade label (A, B, C, D, F)
+        self.score_grade_label = ctk.CTkLabel(
+            score_inner,
+            text="Grade: --",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            text_color="white",
+        )
+        self.score_grade_label.pack()
+
+        # Security Score title
+        self.score_title_label = ctk.CTkLabel(
+            score_inner,
+            text="Security Score",
+            font=ctk.CTkFont(size=11),
+            text_color="#E8F5E9",  # Light green for subtitle
+        )
+        self.score_title_label.pack()
+
+        # Help icon for tooltip (shows score explanation on hover/click)
+        self.score_help_btn = ctk.CTkButton(
+            self.score_frame,
+            text="?",
+            width=24,
+            height=24,
+            corner_radius=12,
+            fg_color="transparent",
+            hover_color="#4CAF50",
+            text_color="white",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            command=self._toggle_score_tooltip,
+        )
+        self.score_help_btn.place(relx=1.0, rely=0, x=-8, y=8, anchor="ne")
+
+        # Bind hover events for tooltip
+        self.score_frame.bind("<Enter>", self._show_score_tooltip)
+        self.score_frame.bind("<Leave>", self._schedule_hide_tooltip)
+        self.score_value_label.bind("<Enter>", self._show_score_tooltip)
+        self.score_grade_label.bind("<Enter>", self._show_score_tooltip)
+
+        # Tooltip frame (hidden by default)
+        self.score_tooltip: Optional[ctk.CTkToplevel] = None
+
+    def _toggle_score_tooltip(self):
+        """Toggle the score breakdown tooltip visibility."""
+        if self.score_tooltip_visible:
+            self._hide_score_tooltip()
+        else:
+            self._show_score_tooltip(None)
+
+    def _show_score_tooltip(self, event):
+        """Show the score breakdown tooltip."""
+        if self.score_tooltip_visible:
+            return
+
+        # Get the breakdown from the security score service
+        if not self.security_score_service:
+            return
+
+        breakdown = self.security_score_service.get_last_breakdown()
+        if not breakdown:
+            return
+
+        self.score_tooltip_visible = True
+
+        # Create tooltip window
+        self.score_tooltip = ctk.CTkToplevel(self.winfo_toplevel())
+        self.score_tooltip.withdraw()  # Hide initially to prevent flicker
+        self.score_tooltip.overrideredirect(True)  # No window decorations
+        self.score_tooltip.attributes("-topmost", True)
+
+        # Tooltip content frame
+        tooltip_frame = ctk.CTkFrame(
+            self.score_tooltip,
+            corner_radius=10,
+            fg_color="#2C3E50",
+            border_width=2,
+            border_color="#34495E",
+        )
+        tooltip_frame.pack(fill="both", expand=True)
+
+        # Tooltip title
+        title_label = ctk.CTkLabel(
+            tooltip_frame,
+            text=f"Security Score: {breakdown.total_score}/100",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            text_color="white",
+        )
+        title_label.pack(padx=15, pady=(10, 5), anchor="w")
+
+        # Grade with description
+        grade_descriptions = self.security_score_service.get_grade_descriptions()
+        grade_desc = grade_descriptions.get(breakdown.grade, "")
+        grade_label = ctk.CTkLabel(
+            tooltip_frame,
+            text=f"Grade {breakdown.grade}: {grade_desc}",
+            font=ctk.CTkFont(size=11),
+            text_color="#BDC3C7",
+            wraplength=280,
+            justify="left",
+        )
+        grade_label.pack(padx=15, pady=(0, 10), anchor="w")
+
+        # Divider
+        divider = ctk.CTkFrame(tooltip_frame, height=1, fg_color="#34495E")
+        divider.pack(fill="x", padx=10, pady=5)
+
+        # Score breakdown section
+        breakdown_title = ctk.CTkLabel(
+            tooltip_frame,
+            text="Score Breakdown:",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color="#ECF0F1",
+        )
+        breakdown_title.pack(padx=15, pady=(5, 5), anchor="w")
+
+        # Base score
+        base_label = ctk.CTkLabel(
+            tooltip_frame,
+            text=f"  Base Score: {breakdown.base_score}",
+            font=ctk.CTkFont(size=11),
+            text_color="#2ECC71",  # Green
+        )
+        base_label.pack(padx=15, pady=1, anchor="w")
+
+        # Deductions
+        deductions = []
+        if breakdown.suspicious_ports_deduction > 0:
+            deductions.append((f"Suspicious Ports ({breakdown.suspicious_count})", breakdown.suspicious_ports_deduction, "#E74C3C"))
+        if breakdown.critical_ports_deduction > 0:
+            deductions.append((f"Critical Ports ({breakdown.critical_count})", breakdown.critical_ports_deduction, "#E67E22"))
+        if breakdown.caution_ports_deduction > 0:
+            deductions.append((f"Caution Ports ({breakdown.caution_count})", breakdown.caution_ports_deduction, "#F39C12"))
+        if breakdown.anomaly_deduction > 0:
+            deductions.append((f"Anomalies ({breakdown.anomaly_count})", breakdown.anomaly_deduction, "#9B59B6"))
+        if breakdown.conflict_deduction > 0:
+            deductions.append((f"Port Conflicts ({breakdown.conflict_count})", breakdown.conflict_deduction, "#E91E63"))
+        if breakdown.high_port_count_deduction > 0:
+            deductions.append((f"High Port Count ({breakdown.total_ports})", breakdown.high_port_count_deduction, "#95A5A6"))
+
+        for name, value, color in deductions:
+            deduction_label = ctk.CTkLabel(
+                tooltip_frame,
+                text=f"  - {name}: -{value}",
+                font=ctk.CTkFont(size=11),
+                text_color=color,
+            )
+            deduction_label.pack(padx=15, pady=1, anchor="w")
+
+        if not deductions:
+            no_issues_label = ctk.CTkLabel(
+                tooltip_frame,
+                text="  No issues detected!",
+                font=ctk.CTkFont(size=11),
+                text_color="#2ECC71",
+            )
+            no_issues_label.pack(padx=15, pady=1, anchor="w")
+
+        # Total ports
+        total_label = ctk.CTkLabel(
+            tooltip_frame,
+            text=f"\nTotal Ports Monitored: {breakdown.total_ports}",
+            font=ctk.CTkFont(size=11),
+            text_color="#BDC3C7",
+        )
+        total_label.pack(padx=15, pady=(5, 10), anchor="w")
+
+        # Position tooltip near the score widget
+        self.score_tooltip.update_idletasks()
+        score_x = self.score_frame.winfo_rootx()
+        score_y = self.score_frame.winfo_rooty()
+        score_height = self.score_frame.winfo_height()
+
+        tooltip_width = tooltip_frame.winfo_reqwidth()
+        tooltip_height = tooltip_frame.winfo_reqheight()
+
+        # Position below and to the left of the score widget
+        x = score_x - tooltip_width + self.score_frame.winfo_width()
+        y = score_y + score_height + 5
+
+        self.score_tooltip.geometry(f"+{x}+{y}")
+        self.score_tooltip.deiconify()  # Show the tooltip
+
+        # Bind tooltip events to keep it visible when hovering over it
+        self.score_tooltip.bind("<Enter>", self._cancel_hide_tooltip)
+        self.score_tooltip.bind("<Leave>", self._schedule_hide_tooltip)
+
+    def _schedule_hide_tooltip(self, event):
+        """Schedule tooltip to be hidden after a short delay."""
+        if hasattr(self, '_tooltip_hide_id') and self._tooltip_hide_id:
+            self.after_cancel(self._tooltip_hide_id)
+        self._tooltip_hide_id = self.after(200, self._hide_score_tooltip)
+
+    def _cancel_hide_tooltip(self, event):
+        """Cancel the scheduled tooltip hide."""
+        if hasattr(self, '_tooltip_hide_id') and self._tooltip_hide_id:
+            self.after_cancel(self._tooltip_hide_id)
+            self._tooltip_hide_id = None
+
+    def _hide_score_tooltip(self):
+        """Hide the score breakdown tooltip."""
+        if self.score_tooltip:
+            try:
+                self.score_tooltip.destroy()
+            except Exception:
+                pass
+            self.score_tooltip = None
+        self.score_tooltip_visible = False
+        if hasattr(self, '_tooltip_hide_id'):
+            self._tooltip_hide_id = None
+
+    def _update_security_score(self, ports: List[Dict[str, Any]], anomalies: List[Dict[str, Any]] = None):
+        """Update the security score display.
+
+        Args:
+            ports: List of port dictionaries from the scanner
+            anomalies: List of anomaly dictionaries from anomaly detector
+        """
+        if not self.security_score_service:
+            return
+
+        if anomalies is None:
+            anomalies = []
+
+        # Calculate the score
+        breakdown = self.security_score_service.calculate(
+            ports,
+            anomalies,
+            self.classifier
+        )
+
+        # Update the score display
+        self.score_value_label.configure(text=str(breakdown.total_score))
+        self.score_grade_label.configure(text=f"Grade: {breakdown.grade}")
+
+        # Update colors based on status
+        if breakdown.status == "good":
+            fg_color = "#2E7D32"  # Green
+            subtitle_color = "#E8F5E9"
+        elif breakdown.status == "caution":
+            fg_color = "#E65100"  # Orange
+            subtitle_color = "#FFF3E0"
+        else:  # poor
+            fg_color = "#C62828"  # Red
+            subtitle_color = "#FFEBEE"
+
+        self.score_frame.configure(fg_color=fg_color)
+        self.score_title_label.configure(text_color=subtitle_color)
 
     def _create_alerts_section(self):
         """Create the suspicious ports alerts section."""
@@ -382,6 +673,7 @@ class DashboardView(ctk.CTkFrame):
         stats = {"safe": 0, "caution": 0, "critical": 0}
         suspicious_ports = []
         conflict_ports = []
+        vulnerable_ports = []
         for port in self.ports:
             risk = self.classifier.classify(port)
             stats[risk] += 1
@@ -393,6 +685,13 @@ class DashboardView(ctk.CTkFrame):
             # Check for port conflicts
             if self.classifier.has_conflict(port) or self.classifier.has_socket_issue(port):
                 conflict_ports.append(port)
+
+            # Check for vulnerabilities
+            if self.vulnerability_db:
+                vuln_info = self.vulnerability_db.get_vulnerability_summary(port)
+                if vuln_info:
+                    port["_vulnerability_info"] = vuln_info
+                    vulnerable_ports.append(port)
 
         # Update cards
         total = len(self.ports)
@@ -406,26 +705,32 @@ class DashboardView(ctk.CTkFrame):
         if self.anomaly_detector:
             anomalies = self.anomaly_detector.analyze(self.ports)
 
-        # Update alerts for suspicious, conflicting ports, and anomalies
-        self._update_alerts(suspicious_ports, conflict_ports, anomalies)
+        # Update alerts for suspicious, conflicting ports, vulnerabilities, and anomalies
+        self._update_alerts(suspicious_ports, conflict_ports, anomalies, vulnerable_ports)
+
+        # Update security score
+        self._update_security_score(self.ports, anomalies)
 
         # Update port usage statistics
         self._update_statistics(self.ports)
 
         self._hide_loading()
 
-    def _update_alerts(self, suspicious_ports: List[Dict[str, Any]], conflict_ports: List[Dict[str, Any]] = None, anomalies: List[Dict[str, Any]] = None):
-        """Update the alerts section with suspicious, conflicting ports, and anomalies.
+    def _update_alerts(self, suspicious_ports: List[Dict[str, Any]], conflict_ports: List[Dict[str, Any]] = None, anomalies: List[Dict[str, Any]] = None, vulnerable_ports: List[Dict[str, Any]] = None):
+        """Update the alerts section with suspicious, conflicting ports, vulnerabilities, and anomalies.
 
         Args:
             suspicious_ports: List of port dictionaries that are suspicious
             conflict_ports: List of port dictionaries with conflicts
             anomalies: List of anomaly dictionaries from anomaly detector
+            vulnerable_ports: List of port dictionaries with known vulnerabilities
         """
         if conflict_ports is None:
             conflict_ports = []
         if anomalies is None:
             anomalies = []
+        if vulnerable_ports is None:
+            vulnerable_ports = []
 
         # Clear existing alert items
         for widget in self.alerts_list_frame.winfo_children():
@@ -444,6 +749,14 @@ class DashboardView(ctk.CTkFrame):
             if alert_key not in self.dismissed_alerts:
                 visible_conflicts.append(port)
 
+        visible_vulnerabilities = []
+        for port in vulnerable_ports:
+            vuln_info = port.get("_vulnerability_info", {})
+            cve_id = vuln_info.get("most_severe", {}).get("cve_id", "")
+            alert_key = ("vulnerability", port.get("port"), cve_id)
+            if alert_key not in self.dismissed_alerts:
+                visible_vulnerabilities.append(port)
+
         visible_anomalies = []
         for anomaly in anomalies:
             # Create unique key for anomaly
@@ -458,7 +771,7 @@ class DashboardView(ctk.CTkFrame):
             if alert_key not in self.dismissed_alerts:
                 visible_anomalies.append(anomaly)
 
-        total_alerts = len(visible_suspicious) + len(visible_conflicts) + len(visible_anomalies)
+        total_alerts = len(visible_suspicious) + len(visible_conflicts) + len(visible_anomalies) + len(visible_vulnerabilities)
 
         # Hide alerts section if no alerts
         if total_alerts == 0:
@@ -470,6 +783,8 @@ class DashboardView(ctk.CTkFrame):
 
         # Update header with count
         alert_parts = []
+        if visible_vulnerabilities:
+            alert_parts.append(f"{len(visible_vulnerabilities)} vulnerabilit{'ies' if len(visible_vulnerabilities) != 1 else 'y'}")
         if visible_suspicious:
             alert_parts.append(f"{len(visible_suspicious)} suspicious")
         if visible_conflicts:
@@ -481,8 +796,12 @@ class DashboardView(ctk.CTkFrame):
             text=f"⚠️ Security Alerts ({', '.join(alert_parts)})"
         )
 
-        # Create alert items - anomalies first (most important), then suspicious, then conflicts
+        # Create alert items - vulnerabilities first (most critical), then anomalies, suspicious, conflicts
         row_index = 0
+        for port in visible_vulnerabilities:
+            self._create_vulnerability_alert_item(row_index, port)
+            row_index += 1
+
         for anomaly in visible_anomalies:
             self._create_anomaly_alert_item(row_index, anomaly)
             row_index += 1
@@ -581,6 +900,186 @@ class DashboardView(ctk.CTkFrame):
             text_color=text_color,
         )
         dismiss_btn.grid(row=0, column=2, padx=10, pady=10)
+
+    def _create_vulnerability_alert_item(self, index: int, port: Dict[str, Any]):
+        """Create an alert item for a vulnerability.
+
+        Args:
+            index: Row index
+            port: Port dictionary with _vulnerability_info attached
+        """
+        from ..components.dialogs import VulnerabilityDetailsDialog
+
+        port_num = port.get("port", 0)
+        process = port.get("process", "Unknown")
+        pid = port.get("pid", 0)
+        vuln_info = port.get("_vulnerability_info", {})
+
+        most_severe = vuln_info.get("most_severe", {})
+        cve_id = most_severe.get("cve_id", "Unknown CVE")
+        severity = vuln_info.get("highest_severity", "unknown")
+        cvss = most_severe.get("cvss_score", 0)
+        description = most_severe.get("description", "")[:80] + "..." if len(most_severe.get("description", "")) > 80 else most_severe.get("description", "")
+        remediation = most_severe.get("remediation", "")
+        count = vuln_info.get("count", 1)
+
+        # Colors for vulnerability alerts (deep red theme)
+        severity_colors = {
+            "critical": ("#B71C1C", "#FFEBEE", "#FFCDD2", "#D32F2F"),  # bg, text, detail, hover
+            "high": ("#C62828", "#FFEBEE", "#FFCDD2", "#E53935"),
+            "medium": ("#E65100", "#FFF3E0", "#FFE0B2", "#F57C00"),
+            "low": ("#F9A825", "#FFFDE7", "#FFF9C4", "#FBC02D"),
+        }
+        bg_color, text_color, detail_color, hover_color = severity_colors.get(
+            severity, ("#B71C1C", "#FFEBEE", "#FFCDD2", "#D32F2F")
+        )
+
+        # Alert item frame
+        item_frame = ctk.CTkFrame(self.alerts_list_frame, fg_color=bg_color, corner_radius=8)
+        item_frame.grid(row=index, column=0, sticky="ew", pady=3)
+        item_frame.grid_columnconfigure(1, weight=1)
+
+        # Warning icon
+        icon_label = ctk.CTkLabel(
+            item_frame,
+            text="!!!",
+            font=ctk.CTkFont(size=16, weight="bold"),
+            text_color=text_color,
+            width=30,
+        )
+        icon_label.grid(row=0, column=0, padx=(10, 5), pady=10)
+
+        # Alert content frame
+        content_frame = ctk.CTkFrame(item_frame, fg_color="transparent")
+        content_frame.grid(row=0, column=1, sticky="ew", padx=5, pady=5)
+        content_frame.grid_columnconfigure(0, weight=1)
+
+        # Title with CVE ID and severity
+        title_text = f"[VULNERABILITY] {cve_id} - {severity.upper()} (CVSS: {cvss})"
+        title_label = ctk.CTkLabel(
+            content_frame,
+            text=title_text,
+            font=ctk.CTkFont(size=13, weight="bold"),
+            text_color=text_color,
+            anchor="w",
+        )
+        title_label.grid(row=0, column=0, sticky="w")
+
+        # Port/Process info
+        port_info_label = ctk.CTkLabel(
+            content_frame,
+            text=f"Port {port_num} - {process} (PID: {pid})",
+            font=ctk.CTkFont(size=11),
+            text_color=detail_color,
+            anchor="w",
+        )
+        port_info_label.grid(row=1, column=0, sticky="w")
+
+        # Description
+        if description:
+            desc_label = ctk.CTkLabel(
+                content_frame,
+                text=description,
+                font=ctk.CTkFont(size=10),
+                text_color=detail_color,
+                anchor="w",
+                wraplength=500,
+            )
+            desc_label.grid(row=2, column=0, sticky="w", pady=(2, 0))
+
+        # Remediation hint
+        if remediation:
+            rem_label = ctk.CTkLabel(
+                content_frame,
+                text=f"Fix: {remediation[:60]}..." if len(remediation) > 60 else f"Fix: {remediation}",
+                font=ctk.CTkFont(size=10),
+                text_color=text_color,
+                anchor="w",
+            )
+            rem_label.grid(row=3, column=0, sticky="w", pady=(2, 0))
+
+        # Buttons frame
+        btn_frame = ctk.CTkFrame(item_frame, fg_color="transparent")
+        btn_frame.grid(row=0, column=2, padx=5, pady=10)
+
+        # Details button
+        details_btn = ctk.CTkButton(
+            btn_frame,
+            text="Details",
+            command=lambda p=port, vi=vuln_info: self._show_vulnerability_details(p, vi),
+            width=60,
+            height=24,
+            font=ctk.CTkFont(size=10),
+            fg_color="transparent",
+            border_width=1,
+            text_color=text_color,
+            border_color=text_color,
+            hover_color=hover_color,
+        )
+        details_btn.grid(row=0, column=0, padx=2)
+
+        # Dismiss button
+        dismiss_btn = ctk.CTkButton(
+            btn_frame,
+            text="✕",
+            command=lambda p=port, vi=vuln_info: self._dismiss_vulnerability_alert(p, vi),
+            width=30,
+            height=24,
+            fg_color="transparent",
+            hover_color=hover_color,
+            text_color=text_color,
+        )
+        dismiss_btn.grid(row=0, column=1, padx=2)
+
+    def _show_vulnerability_details(self, port: Dict[str, Any], vulnerability_info: Dict[str, Any]):
+        """Show vulnerability details dialog.
+
+        Args:
+            port: Port dictionary
+            vulnerability_info: Vulnerability summary dictionary
+        """
+        from ..components.dialogs import VulnerabilityDetailsDialog
+
+        port_num = port.get("port", 0)
+        process_name = port.get("process", "Unknown")
+
+        VulnerabilityDetailsDialog(
+            self.winfo_toplevel(),
+            port_num=port_num,
+            process_name=process_name,
+            vulnerability_info=vulnerability_info,
+        )
+
+    def _dismiss_vulnerability_alert(self, port: Dict[str, Any], vuln_info: Dict[str, Any]):
+        """Dismiss a vulnerability alert.
+
+        Args:
+            port: Port dictionary to dismiss
+            vuln_info: Vulnerability info dictionary
+        """
+        cve_id = vuln_info.get("most_severe", {}).get("cve_id", "")
+        alert_key = ("vulnerability", port.get("port"), cve_id)
+        self.dismissed_alerts.add(alert_key)
+
+        # Re-update alerts to reflect dismissal
+        self._refresh_alerts()
+
+    def _refresh_alerts(self):
+        """Refresh the alerts section with current data."""
+        suspicious_ports = [p for p in self.ports if self.classifier.is_suspicious(p)]
+        conflict_ports = [p for p in self.ports if self.classifier.has_conflict(p) or self.classifier.has_socket_issue(p)]
+        anomalies = self.anomaly_detector.get_anomalies() if self.anomaly_detector else []
+
+        # Re-check vulnerabilities
+        vulnerable_ports = []
+        if self.vulnerability_db:
+            for port in self.ports:
+                vuln_info = self.vulnerability_db.get_vulnerability_summary(port)
+                if vuln_info:
+                    port["_vulnerability_info"] = vuln_info
+                    vulnerable_ports.append(port)
+
+        self._update_alerts(suspicious_ports, conflict_ports, anomalies, vulnerable_ports)
 
     def _create_anomaly_alert_item(self, index: int, anomaly: Dict[str, Any]):
         """Create an alert item for an anomaly.

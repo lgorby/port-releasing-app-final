@@ -13,6 +13,8 @@ from .components.dialogs import ResizableDivider
 from .services.port_scanner import PortScanner
 from .services.classifier import PortClassifier
 from .services.anomaly_detector import AnomalyDetector
+from .services.security_score import SecurityScore
+from .services.vulnerability_db import VulnerabilityDatabase
 
 
 class PortManagerApp:
@@ -32,8 +34,10 @@ class PortManagerApp:
 
         # Initialize services
         self.port_scanner = PortScanner()
-        self.classifier = PortClassifier()
+        self.vulnerability_db = VulnerabilityDatabase()
+        self.classifier = PortClassifier(vulnerability_db=self.vulnerability_db)
         self.anomaly_detector = AnomalyDetector()
+        self.security_score = SecurityScore(classifier=self.classifier)
 
         # Current view
         self.current_view: Optional[str] = None
@@ -125,6 +129,8 @@ class PortManagerApp:
                 port_scanner=self.port_scanner,
                 classifier=self.classifier,
                 anomaly_detector=self.anomaly_detector,
+                security_score=self.security_score,
+                vulnerability_db=self.vulnerability_db,
                 on_process_click=self._navigate_to_process,
             )
 
@@ -147,6 +153,7 @@ class PortManagerApp:
                 self.content_frame,
                 port_scanner=self.port_scanner,
                 classifier=self.classifier,
+                vulnerability_db=self.vulnerability_db,
                 on_command=self._add_command_to_history,
             )
 

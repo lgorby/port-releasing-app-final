@@ -2,7 +2,10 @@
 Port Classifier Service - Classifies ports by risk level.
 """
 
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .vulnerability_db import VulnerabilityDatabase
 
 
 class PortClassifier:
@@ -109,9 +112,13 @@ class PortClassifier:
         9051: "Tor control port",
     }
 
-    def __init__(self):
-        """Initialize the port classifier."""
-        pass
+    def __init__(self, vulnerability_db: "VulnerabilityDatabase" = None):
+        """Initialize the port classifier.
+
+        Args:
+            vulnerability_db: Optional VulnerabilityDatabase instance for vulnerability checks
+        """
+        self.vulnerability_db = vulnerability_db
 
     def classify(self, port_info: Dict[str, Any]) -> str:
         """
@@ -336,3 +343,46 @@ class PortClassifier:
                 conflict_info["suggestion"] = "Wait for connection to fully close or restart the application."
 
         return conflict_info
+
+    def has_vulnerabilities(self, port_info: Dict[str, Any]) -> bool:
+        """Check if a port's service has known vulnerabilities.
+
+        Args:
+            port_info: Dictionary containing port information
+
+        Returns:
+            True if vulnerabilities are found, False otherwise
+        """
+        if not self.vulnerability_db:
+            return False
+
+        vulnerabilities = self.vulnerability_db.check_vulnerabilities(port_info)
+        return len(vulnerabilities) > 0
+
+    def get_vulnerability_info(self, port_info: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Get detailed vulnerability information for a port.
+
+        Args:
+            port_info: Dictionary containing port information
+
+        Returns:
+            Dictionary with vulnerability summary, or None if no vulnerabilities
+        """
+        if not self.vulnerability_db:
+            return None
+
+        return self.vulnerability_db.get_vulnerability_summary(port_info)
+
+    def get_service_name(self, port_info: Dict[str, Any]) -> Optional[str]:
+        """Get the detected service name for a port.
+
+        Args:
+            port_info: Dictionary containing port information
+
+        Returns:
+            Service name or None if unknown
+        """
+        if not self.vulnerability_db:
+            return None
+
+        return self.vulnerability_db.get_service_name(port_info)
