@@ -3,6 +3,8 @@ Port Scanner Service - Scans system for active network ports.
 """
 
 import psutil
+import time
+from datetime import datetime
 from typing import List, Dict, Any, Tuple
 
 
@@ -17,6 +19,9 @@ class PortScanError(Exception):
 
 class PortScanner:
     """Service for scanning active network ports on the system."""
+
+    # Class-level cache for first-seen times (shared across instances)
+    _first_seen_times: Dict[Tuple[int, str, int], float] = {}
 
     def __init__(self):
         """Initialize the port scanner."""
@@ -52,14 +57,28 @@ class PortScanner:
                 if not conn.laddr:
                     continue
 
+                pid = conn.pid or 0
+                protocol = self._get_protocol(conn.type)
+                port_num = conn.laddr.port
+
+                # Track first-seen time for this port/protocol/pid combination
+                port_key = (port_num, protocol, pid)
+                current_time = time.time()
+                if port_key not in PortScanner._first_seen_times:
+                    PortScanner._first_seen_times[port_key] = current_time
+
+                first_seen = PortScanner._first_seen_times[port_key]
+
                 port_info = {
-                    "port": conn.laddr.port,
-                    "protocol": self._get_protocol(conn.type),
-                    "process": self._get_process_name(conn.pid),
-                    "pid": conn.pid or 0,
+                    "port": port_num,
+                    "protocol": protocol,
+                    "process": self._get_process_name(pid),
+                    "pid": pid,
                     "status": conn.status if hasattr(conn, 'status') else "UNKNOWN",
                     "local_address": f"{conn.laddr.ip}:{conn.laddr.port}",
                     "ip": conn.laddr.ip,  # Just the IP for filtering
+                    "first_seen": first_seen,  # Timestamp when first detected
+                    "first_seen_datetime": datetime.fromtimestamp(first_seen),  # Human-readable
                 }
 
                 # Add remote address if available
@@ -238,3 +257,43 @@ class PortScanner:
             return True
         # All other addresses are considered external
         return True
+
+    @classmethod
+    def cleanup_stale_timestamps(cls, active_ports: List[Dict[str, Any]]):
+        """
+        Clean up first-seen timestamps for ports that are no longer active.
+
+        Args:
+            active_ports: List of currently active ports from scan()
+        """
+        # Build set of active port keys
+        active_keys = set()
+        for port in active_ports:
+            key = (port["port"], port["protocol"], port["pid"])
+            active_keys.add(key)
+
+        # Remove stale entries
+        stale_keys = [k for k in cls._first_seen_times if k not in active_keys]
+        for key in stale_keys:
+            del cls._first_seen_times[key]
+
+    @classmethod
+    def reset_timestamps(cls):
+        """Reset all first-seen timestamps. Useful for testing."""
+        cls._first_seen_times.clear()
+
+    @classmethod
+    def get_time_filters(cls) -> List[Dict[str, Any]]:
+        """
+        Get available time filter options.
+
+        Returns:
+            List of filter option dictionaries with label and seconds
+        """
+        return [
+            {"label": "All time", "seconds": None},
+            {"label": "Last 5 minutes", "seconds": 5 * 60},
+            {"label": "Last 15 minutes", "seconds": 15 * 60},
+            {"label": "Last hour", "seconds": 60 * 60},
+            {"label": "Last 24 hours", "seconds": 24 * 60 * 60},
+        ]

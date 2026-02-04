@@ -96,6 +96,17 @@ class PortListView(ctk.CTkFrame):
         )
         self.interface_menu.grid(row=0, column=2, padx=5, pady=5)
 
+        # Time-based filter
+        self.time_filter_var = ctk.StringVar(value="All time")
+        self.time_filter_menu = ctk.CTkOptionMenu(
+            self.filter_frame,
+            values=["All time", "Last 5 minutes", "Last 15 minutes", "Last hour", "Last 24 hours"],
+            variable=self.time_filter_var,
+            command=self._on_filter_change,
+            width=130,
+        )
+        self.time_filter_menu.grid(row=0, column=3, padx=5, pady=5)
+
         # Clear filters button
         self.clear_btn = ctk.CTkButton(
             self.filter_frame,
@@ -103,7 +114,7 @@ class PortListView(ctk.CTkFrame):
             command=self._clear_filters,
             width=100,
         )
-        self.clear_btn.grid(row=0, column=3, padx=5, pady=5)
+        self.clear_btn.grid(row=0, column=4, padx=5, pady=5)
 
         # Result count
         self.count_label = ctk.CTkLabel(
@@ -111,7 +122,7 @@ class PortListView(ctk.CTkFrame):
             text="0 ports found",
             font=ctk.CTkFont(size=12),
         )
-        self.count_label.grid(row=0, column=4, padx=10, pady=5)
+        self.count_label.grid(row=0, column=5, padx=10, pady=5)
 
         # Table headers
         self.headers_frame = ctk.CTkFrame(self)
@@ -342,9 +353,24 @@ class PortListView(ctk.CTkFrame):
 
     def _apply_filters(self):
         """Apply search and filter to ports list."""
+        import time
+
         search_text = self.search_var.get().lower()
         protocol = self.protocol_var.get()
         interface = self.interface_var.get()
+        time_filter = self.time_filter_var.get()
+
+        # Calculate time cutoff for time-based filter
+        current_time = time.time()
+        time_cutoff = None
+        time_filter_seconds = {
+            "Last 5 minutes": 5 * 60,
+            "Last 15 minutes": 15 * 60,
+            "Last hour": 60 * 60,
+            "Last 24 hours": 24 * 60 * 60,
+        }
+        if time_filter in time_filter_seconds:
+            time_cutoff = current_time - time_filter_seconds[time_filter]
 
         self.filtered_ports = []
         for port in self.ports:
@@ -367,6 +393,12 @@ class PortListView(ctk.CTkFrame):
                     # Specific IP address filter
                     if ip != interface:
                         continue
+
+            # Time-based filter
+            if time_cutoff is not None:
+                first_seen = port.get("first_seen", 0)
+                if first_seen < time_cutoff:
+                    continue
 
             # Search filter
             if search_text:
@@ -1078,4 +1110,5 @@ class PortListView(ctk.CTkFrame):
         self.search_var.set("")
         self.protocol_var.set("All")
         self.interface_var.set("All")
+        self.time_filter_var.set("All time")
         self._apply_filters()
