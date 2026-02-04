@@ -73,6 +73,42 @@ class PortClassifier:
         631,  # CUPS
     }
 
+    # Suspicious/malware ports - commonly used by malware, backdoors, or exploits
+    SUSPICIOUS_PORTS = {
+        4444: "Metasploit default listener (commonly used by malware)",
+        5555: "Android Debug Bridge (potential backdoor access)",
+        6666: "Mstream backdoor / DDoS tool",
+        6667: "IRC (commonly used for botnet C&C)",
+        6668: "IRC alternative (botnet C&C)",
+        6669: "IRC alternative (botnet C&C)",
+        12345: "NetBus trojan",
+        12346: "NetBus trojan",
+        20034: "NetBus Pro trojan",
+        31337: "Back Orifice trojan (Elite)",
+        31338: "Back Orifice / DeepBO trojan",
+        27374: "SubSeven trojan",
+        1243: "SubSeven trojan",
+        1234: "Common malware port",
+        9999: "Crypto miner / backdoor",
+        8888: "Common malware port (also Jupyter)",
+        666: "Doom game / Satan backdoor",
+        1337: "Elite / common exploit port",
+        4321: "Reverse shell common port",
+        5900: "VNC (potential unauthorized remote access)",
+        5901: "VNC",
+        5902: "VNC",
+        3127: "MyDoom worm",
+        3128: "MyDoom worm / Squid proxy",
+        32764: "Router backdoor (Netgear, Linksys, etc.)",
+        65535: "Suspicious high port (common backdoor)",
+        1433: "SQL Server (common attack target)",
+        1434: "SQL Server browser (common attack target)",
+        3306: "MySQL (common attack target)",
+        9001: "Tor directory / common C&C port",
+        9050: "Tor SOCKS proxy",
+        9051: "Tor control port",
+    }
+
     def __init__(self):
         """Initialize the port classifier."""
         pass
@@ -151,6 +187,31 @@ class PortClassifier:
         """
         return self.PORT_DESCRIPTIONS.get(port)
 
+    def is_suspicious(self, port_info: Dict[str, Any]) -> bool:
+        """
+        Check if a port is suspicious/potentially malicious.
+
+        Args:
+            port_info: Dictionary containing port information
+
+        Returns:
+            True if the port is suspicious, False otherwise
+        """
+        port = port_info.get("port", 0)
+        return port in self.SUSPICIOUS_PORTS
+
+    def get_suspicious_reason(self, port: int) -> Optional[str]:
+        """
+        Get the reason why a port is considered suspicious.
+
+        Args:
+            port: Port number
+
+        Returns:
+            Reason string or None if not suspicious
+        """
+        return self.SUSPICIOUS_PORTS.get(port)
+
     def get_recommendation(self, port_info: Dict[str, Any]) -> Dict[str, str]:
         """
         Get a recommendation for a port.
@@ -164,6 +225,8 @@ class PortClassifier:
         port = port_info.get("port", 0)
         risk = self.classify(port_info)
         description = self.get_description(port) or "Unknown service"
+        is_suspicious = self.is_suspicious(port_info)
+        suspicious_reason = self.get_suspicious_reason(port)
 
         recommendations = {
             "safe": {
@@ -171,19 +234,34 @@ class PortClassifier:
                 "icon": "green",
                 "description": description,
                 "text": "Safe to close. This appears to be a user application or development server.",
+                "suspicious": False,
+                "suspicious_reason": None,
             },
             "caution": {
                 "risk": "caution",
                 "icon": "yellow",
                 "description": description,
                 "text": "Proceed with caution. This may be a service that other applications depend on.",
+                "suspicious": False,
+                "suspicious_reason": None,
             },
             "critical": {
                 "risk": "critical",
                 "icon": "red",
                 "description": description,
                 "text": "System-critical port. Closing this may affect system stability or connectivity.",
+                "suspicious": False,
+                "suspicious_reason": None,
             },
         }
 
-        return recommendations.get(risk, recommendations["caution"])
+        result = recommendations.get(risk, recommendations["caution"])
+
+        # Override if suspicious
+        if is_suspicious:
+            result["suspicious"] = True
+            result["suspicious_reason"] = suspicious_reason
+            result["icon"] = "purple"  # Special color for suspicious ports
+            result["text"] = f"⚠️ SUSPICIOUS PORT: {suspicious_reason}. Consider investigating this activity."
+
+        return result

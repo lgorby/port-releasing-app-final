@@ -41,6 +41,11 @@ class PortListView(ctk.CTkFrame):
         self.selected_row_frame: Optional[ctk.CTkFrame] = None
         self.row_frames: Dict[int, ctk.CTkFrame] = {}  # Map port index to frame
 
+        # Multi-selection support
+        self.selected_indices: set = set()  # Set of selected row indices
+        self.last_selected_index: Optional[int] = None  # For shift-click range selection
+        self.selected_ports_list: List[Dict[str, Any]] = []  # List of selected port dicts
+
         # Sorting state
         self.sort_column: Optional[str] = None  # Current sort column
         self.sort_ascending: bool = True  # Sort direction
@@ -80,6 +85,17 @@ class PortListView(ctk.CTkFrame):
         )
         self.protocol_menu.grid(row=0, column=1, padx=5, pady=5)
 
+        # Network interface filter
+        self.interface_var = ctk.StringVar(value="All")
+        self.interface_menu = ctk.CTkOptionMenu(
+            self.filter_frame,
+            values=["All", "Localhost", "External"],
+            variable=self.interface_var,
+            command=self._on_filter_change,
+            width=140,
+        )
+        self.interface_menu.grid(row=0, column=2, padx=5, pady=5)
+
         # Clear filters button
         self.clear_btn = ctk.CTkButton(
             self.filter_frame,
@@ -87,7 +103,7 @@ class PortListView(ctk.CTkFrame):
             command=self._clear_filters,
             width=100,
         )
-        self.clear_btn.grid(row=0, column=2, padx=5, pady=5)
+        self.clear_btn.grid(row=0, column=3, padx=5, pady=5)
 
         # Result count
         self.count_label = ctk.CTkLabel(
@@ -95,7 +111,7 @@ class PortListView(ctk.CTkFrame):
             text="0 ports found",
             font=ctk.CTkFont(size=12),
         )
-        self.count_label.grid(row=0, column=3, padx=10, pady=5)
+        self.count_label.grid(row=0, column=4, padx=10, pady=5)
 
         # Table headers
         self.headers_frame = ctk.CTkFrame(self)
@@ -143,6 +159,11 @@ class PortListView(ctk.CTkFrame):
             hover_color="#D32F2F",
         )
         self.force_kill_btn.grid(row=0, column=1, padx=5, pady=5)
+
+        # Bind Ctrl+A to select all rows - bind to the list_frame and main widget
+        # Use winfo_toplevel to get the root window's tk widget for binding
+        self.winfo_toplevel().bind("<Control-a>", self._on_select_all)
+        self.winfo_toplevel().bind("<Control-A>", self._on_select_all)
 
     def _create_headers(self):
         """Create table column headers with click sorting."""
@@ -248,8 +269,33 @@ class PortListView(ctk.CTkFrame):
         else:
             self._hide_error()
 
+        # Update interface dropdown with available interfaces
+        self._update_interface_options()
+
         self._apply_filters()
         self._hide_loading()
+
+    def _update_interface_options(self):
+        """Update the network interface dropdown with available interfaces."""
+        interfaces = self.port_scanner.get_network_interfaces()
+
+        # Build options list: All, Localhost, External, then specific IPs
+        options = ["All", "Localhost", "External"]
+
+        # Add specific IP addresses that are found
+        for ip in interfaces:
+            if ip not in ("127.0.0.1", "::1", "0.0.0.0", "::"):
+                # Only add external IPs as specific options
+                if ip not in options:
+                    options.append(ip)
+
+        # Update the dropdown
+        self.interface_menu.configure(values=options)
+
+        # Reset to "All" if current selection is no longer valid
+        current = self.interface_var.get()
+        if current not in options:
+            self.interface_var.set("All")
 
     def _show_loading(self):
         """Show loading indicator."""
@@ -294,12 +340,29 @@ class PortListView(ctk.CTkFrame):
         """Apply search and filter to ports list."""
         search_text = self.search_var.get().lower()
         protocol = self.protocol_var.get()
+        interface = self.interface_var.get()
 
         self.filtered_ports = []
         for port in self.ports:
             # Protocol filter
             if protocol != "All" and port.get("protocol", "").upper() != protocol:
                 continue
+
+            # Network interface filter
+            if interface != "All":
+                ip = port.get("ip", "")
+                if interface == "Localhost":
+                    # Show only localhost addresses (127.0.0.1, ::1)
+                    if not self._is_localhost_ip(ip):
+                        continue
+                elif interface == "External":
+                    # Show only external/public interface addresses
+                    if self._is_localhost_ip(ip) and ip not in ("0.0.0.0", "::"):
+                        continue
+                else:
+                    # Specific IP address filter
+                    if ip != interface:
+                        continue
 
             # Search filter
             if search_text:
@@ -316,8 +379,20 @@ class PortListView(ctk.CTkFrame):
         self._update_list()
         self.count_label.configure(text=f"{len(self.filtered_ports)} ports found")
 
+    def _is_localhost_ip(self, ip: str) -> bool:
+        """Check if an IP address is a localhost address."""
+        return ip in ("127.0.0.1", "::1", "localhost")
+
     def _update_list(self):
         """Update the port list display."""
+        # Save currently selected ports by their unique identifiers (port, pid, protocol)
+        selected_port_keys = set()
+        for idx in self.selected_indices:
+            if 0 <= idx < len(self.filtered_ports):
+                port = self.filtered_ports[idx]
+                key = (port.get("port"), port.get("pid"), port.get("protocol"))
+                selected_port_keys.add(key)
+
         # Clear existing rows
         for widget in self.list_frame.winfo_children():
             widget.destroy()
@@ -325,6 +400,7 @@ class PortListView(ctk.CTkFrame):
         # Reset row tracking
         self.row_frames = {}
         self.selected_row_frame = None
+        self.selected_indices = set()
 
         if not self.filtered_ports:
             self.empty_label = ctk.CTkLabel(
@@ -333,11 +409,39 @@ class PortListView(ctk.CTkFrame):
                 font=ctk.CTkFont(size=14),
             )
             self.empty_label.grid(row=0, column=0, pady=20)
+            self._update_selection_count()
             return
 
-        # Create rows
+        # Create rows and restore selection
         for i, port in enumerate(self.filtered_ports):
             self._create_row(i, port)
+
+            # Restore selection if this port was previously selected
+            key = (port.get("port"), port.get("pid"), port.get("protocol"))
+            if key in selected_port_keys:
+                self.selected_indices.add(i)
+                if i in self.row_frames:
+                    self.row_frames[i].configure(fg_color="#2196F3")
+                if self.last_selected_index is None:
+                    self.last_selected_index = i
+
+        # Update selected ports list and count
+        self._update_selected_ports_list()
+
+        # Update button states based on restored selection
+        if self.selected_indices:
+            self.release_btn.configure(state="normal")
+            self.force_kill_btn.configure(state="normal")
+            if self.selected_ports_list:
+                self.selected_port = self.selected_ports_list[0]
+                first_selected_idx = min(self.selected_indices)
+                self.selected_row_frame = self.row_frames.get(first_selected_idx)
+        else:
+            self.release_btn.configure(state="disabled")
+            self.force_kill_btn.configure(state="disabled")
+            self.selected_port = None
+
+        self._update_selection_count()
 
     def _create_row(self, index: int, port: Dict[str, Any]):
         """Create a port row."""
@@ -345,10 +449,12 @@ class PortListView(ctk.CTkFrame):
 
         risk = self.classifier.classify(port)
         recommendation = self.classifier.get_recommendation(port)
+        is_suspicious = recommendation.get("suspicious", False)
         colors = {
             "safe": "#4CAF50",
             "caution": "#FF9800",
             "critical": "#F44336",
+            "suspicious": "#9C27B0",  # Purple for suspicious ports
         }
 
         # Get column configuration for consistent alignment with headers
@@ -365,15 +471,15 @@ class PortListView(ctk.CTkFrame):
         # Store reference to row frame for selection highlighting
         self.row_frames[index] = row_frame
 
-        # Bind click event to the frame
-        click_handler = lambda e, p=port, rf=row_frame: self._on_row_click(p, rf)
+        # Bind click event to the frame (pass index for multi-select)
+        click_handler = lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf)
         row_frame.bind("<Button-1>", click_handler)
 
         # Port number with tooltip showing description
         port_num = port.get("port", "")
         port_label = ctk.CTkLabel(row_frame, text=str(port_num), width=minwidths[0], anchor="w")
         port_label.grid(row=0, column=0, padx=5, pady=5, sticky="ew")
-        port_label.bind("<Button-1>", click_handler)
+        port_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
 
         # Add tooltip showing port description if available
         port_description = self.classifier.get_description(port_num)
@@ -383,56 +489,170 @@ class PortListView(ctk.CTkFrame):
         # Protocol
         protocol_label = ctk.CTkLabel(row_frame, text=port.get("protocol", ""), width=minwidths[1], anchor="w")
         protocol_label.grid(row=0, column=1, padx=5, pady=5, sticky="ew")
-        protocol_label.bind("<Button-1>", click_handler)
+        protocol_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
 
         # Process name
         process_label = ctk.CTkLabel(row_frame, text=port.get("process", ""), width=minwidths[2], anchor="w")
         process_label.grid(row=0, column=2, padx=5, pady=5, sticky="ew")
-        process_label.bind("<Button-1>", click_handler)
+        process_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
 
         # PID
         pid_label = ctk.CTkLabel(row_frame, text=str(port.get("pid", "")), width=minwidths[3], anchor="w")
         pid_label.grid(row=0, column=3, padx=5, pady=5, sticky="ew")
-        pid_label.bind("<Button-1>", click_handler)
+        pid_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
 
         # Status indicator with tooltip showing recommendation
+        # Use suspicious color and indicator if port is suspicious
+        if is_suspicious:
+            status_text = "⚠ Suspicious"
+            status_color = colors.get("suspicious", "#9C27B0")
+        else:
+            status_text = risk.capitalize()
+            status_color = colors.get(risk, "#FFFFFF")
+
         status_label = ctk.CTkLabel(
             row_frame,
-            text=risk.capitalize(),
-            text_color=colors.get(risk, "#FFFFFF"),
+            text=status_text,
+            text_color=status_color,
             width=minwidths[4],
             anchor="w",
         )
         status_label.grid(row=0, column=4, padx=5, pady=5, sticky="ew")
-        status_label.bind("<Button-1>", click_handler)
+        status_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
 
         # Add tooltip with recommendation text
         tooltip_text = recommendation.get("text", "")
         if port_description:
             tooltip_text = f"{port_description}\n{tooltip_text}"
+
+        # Add suspicious reason to tooltip if applicable
+        suspicious_reason = recommendation.get("suspicious_reason")
+        if suspicious_reason and not suspicious_reason in tooltip_text:
+            tooltip_text = f"⚠️ {suspicious_reason}\n\n{tooltip_text}"
+
         Tooltip(status_label, tooltip_text)
 
-    def _on_row_click(self, port: Dict[str, Any], row_frame: ctk.CTkFrame):
-        """Handle row click."""
-        self.selected_port = port
-        self.release_btn.configure(state="normal")
-        self.force_kill_btn.configure(state="normal")
+    def _on_row_click(self, event, index: int, port: Dict[str, Any], row_frame: ctk.CTkFrame):
+        """Handle row click with multi-selection support.
 
-        # Visual highlight: reset previous selection
-        if self.selected_row_frame is not None:
-            # Reset to default background color (transparent)
-            self.selected_row_frame.configure(fg_color="transparent")
+        Args:
+            event: Tkinter event with modifier key state
+            index: Index of the clicked row in filtered_ports
+            port: Port dictionary for the clicked row
+            row_frame: The frame widget of the clicked row
+        """
+        # Check modifier keys
+        ctrl_pressed = event.state & 0x4  # Control key
+        shift_pressed = event.state & 0x1  # Shift key
 
-        # Highlight the new selected row
-        # Use a distinct highlight color that works in both light and dark mode
-        highlight_color = "#2196F3"  # Blue primary color from design system
-        row_frame.configure(fg_color=highlight_color)
-        self.selected_row_frame = row_frame
+        if ctrl_pressed:
+            # Ctrl+click: Toggle individual selection
+            if index in self.selected_indices:
+                # Deselect this row
+                self.selected_indices.discard(index)
+                row_frame.configure(fg_color="transparent")
+            else:
+                # Add to selection
+                self.selected_indices.add(index)
+                row_frame.configure(fg_color="#2196F3")
+            self.last_selected_index = index
 
+        elif shift_pressed and self.last_selected_index is not None:
+            # Shift+click: Range selection from last selected to current
+            start = min(self.last_selected_index, index)
+            end = max(self.last_selected_index, index)
+
+            # Add all rows in range to selection
+            for i in range(start, end + 1):
+                self.selected_indices.add(i)
+                if i in self.row_frames:
+                    self.row_frames[i].configure(fg_color="#2196F3")
+
+        else:
+            # Regular click: Clear selection and select only this row
+            self._clear_selection_highlighting()
+            self.selected_indices = {index}
+            self.last_selected_index = index
+            row_frame.configure(fg_color="#2196F3")
+
+        # Update selected_ports_list based on selected indices
+        self._update_selected_ports_list()
+
+        # Update button states based on selection
+        if self.selected_indices:
+            self.release_btn.configure(state="normal")
+            self.force_kill_btn.configure(state="normal")
+            # For backwards compatibility, set selected_port to first selected
+            self.selected_port = self.selected_ports_list[0] if self.selected_ports_list else None
+            self.selected_row_frame = row_frame
+        else:
+            self.release_btn.configure(state="disabled")
+            self.force_kill_btn.configure(state="disabled")
+            self.selected_port = None
+            self.selected_row_frame = None
+
+        # Update selection count display
+        self._update_selection_count()
+
+        # Send command for the clicked port to CLI panel
         if self.on_command:
             from ..utils.platform import get_kill_command
             cmd = get_kill_command(port.get("pid", 0))
             self.on_command(cmd)
+
+    def _clear_selection_highlighting(self):
+        """Clear visual highlighting from all selected rows."""
+        for idx in self.selected_indices:
+            if idx in self.row_frames:
+                self.row_frames[idx].configure(fg_color="transparent")
+        self.selected_indices = set()
+
+    def _update_selected_ports_list(self):
+        """Update the list of selected port dictionaries based on selected indices."""
+        self.selected_ports_list = []
+        for idx in sorted(self.selected_indices):
+            if 0 <= idx < len(self.filtered_ports):
+                self.selected_ports_list.append(self.filtered_ports[idx])
+
+    def _update_selection_count(self):
+        """Update the selection count display in the UI."""
+        count = len(self.selected_indices)
+        if count == 0:
+            self.count_label.configure(text=f"{len(self.filtered_ports)} ports found")
+        elif count == 1:
+            self.count_label.configure(text=f"{len(self.filtered_ports)} ports found (1 selected)")
+        else:
+            self.count_label.configure(text=f"{len(self.filtered_ports)} ports found ({count} selected)")
+
+    def _on_select_all(self, event=None):
+        """Handle Ctrl+A to select all visible rows."""
+        if not self.filtered_ports:
+            return "break"
+
+        # Select all indices
+        self.selected_indices = set(range(len(self.filtered_ports)))
+        self.last_selected_index = len(self.filtered_ports) - 1
+
+        # Highlight all rows
+        for idx, frame in self.row_frames.items():
+            frame.configure(fg_color="#2196F3")
+
+        # Update selected ports list
+        self._update_selected_ports_list()
+
+        # Update button states
+        self.release_btn.configure(state="normal")
+        self.force_kill_btn.configure(state="normal")
+
+        # Set selected_port to first selected for backwards compatibility
+        if self.selected_ports_list:
+            self.selected_port = self.selected_ports_list[0]
+            self.selected_row_frame = self.row_frames.get(0)
+
+        # Update selection count display
+        self._update_selection_count()
+
+        return "break"  # Prevent default Ctrl+A behavior (select all text)
 
     def _on_release_click(self):
         """Handle release button click."""
@@ -684,4 +904,5 @@ class PortListView(ctk.CTkFrame):
         """Clear all filters."""
         self.search_var.set("")
         self.protocol_var.set("All")
+        self.interface_var.set("All")
         self._apply_filters()
