@@ -32,9 +32,10 @@ def test_syntax_highlighting():
 
     # Step 1: Verify monospace font is used
     print("Step 1: Verify monospace font is used...")
-    # Check that Consolas font is configured
-    has_consolas = "Consolas" in str(cli_panel.command_label.cget("font"))
-    print(f"  - Command label has Consolas font: {has_consolas}")
+    # Check that Consolas font is configured (check _family attribute of CTkFont)
+    font_obj = cli_panel.command_label.cget("font")
+    has_consolas = hasattr(font_obj, '_family') and font_obj._family == "Consolas"
+    print(f"  - Command label has Consolas font: {has_consolas} (font family: {getattr(font_obj, '_family', 'unknown')})")
     test_results.append(("Monospace font (Consolas)", has_consolas))
 
     # Step 2: Verify COLORS dictionary exists for syntax highlighting
