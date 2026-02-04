@@ -34,6 +34,11 @@ class PortListView(ctk.CTkFrame):
         self.selected_row_frame: Optional[ctk.CTkFrame] = None
         self.row_frames: Dict[int, ctk.CTkFrame] = {}  # Map port index to frame
 
+        # Sorting state
+        self.sort_column: Optional[str] = None  # Current sort column
+        self.sort_ascending: bool = True  # Sort direction
+        self.header_labels: Dict[str, ctk.CTkLabel] = {}  # Map column name to label
+
         self._setup_ui()
         self.refresh()
 
@@ -122,9 +127,17 @@ class PortListView(ctk.CTkFrame):
         self.release_btn.grid(row=0, column=0, padx=5, pady=5)
 
     def _create_headers(self):
-        """Create table column headers."""
+        """Create table column headers with click sorting."""
         headers = ["Port", "Protocol", "Process", "PID", "Status"]
         weights = [1, 1, 2, 1, 1]
+        # Map header names to port dict keys
+        self.header_to_key = {
+            "Port": "port",
+            "Protocol": "protocol",
+            "Process": "process",
+            "PID": "pid",
+            "Status": "_risk",  # Special key for sorting by risk level
+        }
 
         for i, (header, weight) in enumerate(zip(headers, weights)):
             self.headers_frame.grid_columnconfigure(i, weight=weight)
@@ -132,8 +145,73 @@ class PortListView(ctk.CTkFrame):
                 self.headers_frame,
                 text=header,
                 font=ctk.CTkFont(weight="bold"),
+                cursor="hand2",  # Change cursor on hover
             )
             label.grid(row=0, column=i, padx=10, pady=5, sticky="w")
+
+            # Store reference to label for updating sort indicator
+            self.header_labels[header] = label
+
+            # Bind click event for sorting
+            label.bind("<Button-1>", lambda e, col=header: self._on_header_click(col))
+
+    def _on_header_click(self, column: str):
+        """Handle header click for sorting."""
+        if self.sort_column == column:
+            # Toggle sort direction
+            self.sort_ascending = not self.sort_ascending
+        else:
+            # New column, default to ascending
+            self.sort_column = column
+            self.sort_ascending = True
+
+        # Update header display with sort indicator
+        self._update_header_indicators()
+
+        # Apply sorting to filtered_ports
+        self._sort_ports()
+
+        # Update the display
+        self._update_list()
+
+    def _update_header_indicators(self):
+        """Update header labels to show sort direction."""
+        base_headers = ["Port", "Protocol", "Process", "PID", "Status"]
+
+        for header in base_headers:
+            label = self.header_labels.get(header)
+            if label:
+                if header == self.sort_column:
+                    # Show arrow for sorted column
+                    arrow = " \u25b2" if self.sort_ascending else " \u25bc"  # Up/Down arrow
+                    label.configure(text=header + arrow)
+                else:
+                    # No arrow for unsorted columns
+                    label.configure(text=header)
+
+    def _sort_ports(self):
+        """Sort the filtered_ports based on current sort settings."""
+        if not self.sort_column:
+            return
+
+        key = self.header_to_key.get(self.sort_column)
+        if not key:
+            return
+
+        def get_sort_value(port):
+            if key == "_risk":
+                # Sort by risk level: safe < caution < critical
+                risk = self.classifier.classify(port)
+                risk_order = {"safe": 0, "caution": 1, "critical": 2}
+                return risk_order.get(risk, 0)
+            elif key == "port" or key == "pid":
+                # Numeric sorting
+                return port.get(key, 0)
+            else:
+                # String sorting (case-insensitive)
+                return str(port.get(key, "")).lower()
+
+        self.filtered_ports.sort(key=get_sort_value, reverse=not self.sort_ascending)
 
     def refresh(self):
         """Refresh the port list."""
@@ -209,6 +287,9 @@ class PortListView(ctk.CTkFrame):
                     continue
 
             self.filtered_ports.append(port)
+
+        # Apply current sorting if any
+        self._sort_ports()
 
         self._update_list()
         self.count_label.configure(text=f"{len(self.filtered_ports)} ports found")
