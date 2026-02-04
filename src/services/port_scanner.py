@@ -73,6 +73,7 @@ class PortScanner:
                     "port": port_num,
                     "protocol": protocol,
                     "process": self._get_process_name(pid),
+                    "process_path": self._get_process_path(pid),  # Full executable path
                     "pid": pid,
                     "status": conn.status if hasattr(conn, 'status') else "UNKNOWN",
                     "local_address": f"{conn.laddr.ip}:{conn.laddr.port}",
@@ -181,6 +182,19 @@ class PortScanner:
             return process.name()
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             return "Unknown"
+
+    def _get_process_path(self, pid: int) -> str:
+        """Get full executable path from PID."""
+        if not pid:
+            return ""
+
+        try:
+            process = psutil.Process(pid)
+            # exe() returns the full path to the executable
+            path = process.exe()
+            return path if path else ""
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            return ""
 
     def get_port_info(self, port: int, protocol: str = "TCP") -> Dict[str, Any]:
         """

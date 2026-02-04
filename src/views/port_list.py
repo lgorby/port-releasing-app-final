@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Callable, Optional, List, Dict, Any
 if TYPE_CHECKING:
     from ..services.port_scanner import PortScanner
     from ..services.classifier import PortClassifier
+    from ..services.vulnerability_db import VulnerabilityDatabase
 
 
 class PortListView(ctk.CTkFrame):
@@ -25,6 +26,7 @@ class PortListView(ctk.CTkFrame):
         parent,
         port_scanner: "PortScanner",
         classifier: "PortClassifier",
+        vulnerability_db: "VulnerabilityDatabase" = None,
         on_command: Optional[Callable[[str], None]] = None,
         **kwargs
     ):
@@ -33,6 +35,7 @@ class PortListView(ctk.CTkFrame):
 
         self.port_scanner = port_scanner
         self.classifier = classifier
+        self.vulnerability_db = vulnerability_db
         self.on_command = on_command
 
         self.ports: List[Dict[str, Any]] = []
@@ -400,11 +403,17 @@ class PortListView(ctk.CTkFrame):
                 if first_seen < time_cutoff:
                     continue
 
-            # Search filter
+            # Search filter (searches port number, process name, and process path)
             if search_text:
                 port_str = str(port.get("port", ""))
                 process = port.get("process", "").lower()
-                if search_text not in port_str and search_text not in process:
+                # Normalize path for search (handle both forward and backslashes)
+                process_path = port.get("process_path", "").lower().replace("\\", "/")
+                search_normalized = search_text.replace("\\", "/")
+
+                if (search_normalized not in port_str and
+                    search_normalized not in process and
+                    search_normalized not in process_path):
                     continue
 
             self.filtered_ports.append(port)
@@ -481,19 +490,28 @@ class PortListView(ctk.CTkFrame):
 
     def _create_row(self, index: int, port: Dict[str, Any]):
         """Create a port row."""
-        from ..components.dialogs import Tooltip
+        from ..components.dialogs import Tooltip, VulnerabilityDetailsDialog
 
         risk = self.classifier.classify(port)
         recommendation = self.classifier.get_recommendation(port)
         is_suspicious = recommendation.get("suspicious", False)
         has_conflict = self.classifier.has_conflict(port)
         has_socket_issue = self.classifier.has_socket_issue(port)
+
+        # Check for vulnerabilities
+        has_vulnerabilities = False
+        vulnerability_info = None
+        if self.vulnerability_db:
+            vulnerability_info = self.vulnerability_db.get_vulnerability_summary(port)
+            has_vulnerabilities = vulnerability_info is not None
+
         colors = {
             "safe": "#4CAF50",
             "caution": "#FF9800",
             "critical": "#F44336",
             "suspicious": "#9C27B0",  # Purple for suspicious ports
             "conflict": "#E91E63",  # Pink for conflicts
+            "vulnerable": "#B71C1C",  # Deep red for vulnerabilities
         }
 
         # Get column configuration for consistent alignment with headers
@@ -536,11 +554,16 @@ class PortListView(ctk.CTkFrame):
         protocol_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
         protocol_label.bind("<Button-3>", right_click_handler)
 
-        # Process name
+        # Process name with tooltip showing full path
         process_label = ctk.CTkLabel(row_frame, text=port.get("process", ""), width=minwidths[2], anchor="w")
         process_label.grid(row=0, column=2, padx=5, pady=5, sticky="ew")
         process_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
         process_label.bind("<Button-3>", right_click_handler)
+
+        # Add tooltip showing full executable path if available
+        process_path = port.get("process_path", "")
+        if process_path:
+            Tooltip(process_label, f"Path: {process_path}")
 
         # PID
         pid_label = ctk.CTkLabel(row_frame, text=str(port.get("pid", "")), width=minwidths[3], anchor="w")
@@ -549,8 +572,14 @@ class PortListView(ctk.CTkFrame):
         pid_label.bind("<Button-3>", right_click_handler)
 
         # Status indicator with tooltip showing recommendation
-        # Priority: Conflict > Suspicious > Risk
-        if has_conflict or has_socket_issue:
+        # Priority: Vulnerability > Conflict > Suspicious > Risk
+        if has_vulnerabilities:
+            severity = vulnerability_info.get("highest_severity", "unknown")
+            count = vulnerability_info.get("count", 1)
+            cve_id = vulnerability_info.get("most_severe", {}).get("cve_id", "CVE")
+            status_text = f"!!! {cve_id}"
+            status_color = colors.get("vulnerable", "#B71C1C")
+        elif has_conflict or has_socket_issue:
             conflict_info = self.classifier.get_conflict_info(port)
             if has_conflict:
                 status_text = "! Conflict"
@@ -570,10 +599,15 @@ class PortListView(ctk.CTkFrame):
             text_color=status_color,
             width=minwidths[4],
             anchor="w",
+            cursor="hand2" if has_vulnerabilities else "",
         )
         status_label.grid(row=0, column=4, padx=5, pady=5, sticky="ew")
         status_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
         status_label.bind("<Button-3>", right_click_handler)
+
+        # Make vulnerable ports clickable to show details dialog
+        if has_vulnerabilities:
+            status_label.bind("<Button-1>", lambda e, p=port, vi=vulnerability_info: self._show_vulnerability_details(e, p, vi))
 
         # Add tooltip with recommendation text
         tooltip_text = recommendation.get("text", "")
@@ -593,7 +627,38 @@ class PortListView(ctk.CTkFrame):
         if suspicious_reason and not suspicious_reason in tooltip_text:
             tooltip_text = f"⚠️ {suspicious_reason}\n\n{tooltip_text}"
 
+        # Add vulnerability warning to tooltip if applicable
+        if has_vulnerabilities:
+            vuln_count = vulnerability_info.get("count", 0)
+            highest_severity = vulnerability_info.get("highest_severity", "unknown")
+            most_severe = vulnerability_info.get("most_severe", {})
+            cve_id = most_severe.get("cve_id", "Unknown")
+            cvss = most_severe.get("cvss_score", 0)
+            vuln_desc = most_severe.get("description", "")[:100] + "..." if len(most_severe.get("description", "")) > 100 else most_severe.get("description", "")
+            remediation = most_severe.get("remediation", "")
+            tooltip_text = f"!!! VULNERABILITY DETECTED !!!\n\n{cve_id} ({highest_severity.upper()}, CVSS: {cvss})\n{vuln_desc}\n\nRemediation: {remediation}\n\nClick for full details.\n\n{tooltip_text}"
+
         Tooltip(status_label, tooltip_text)
+
+    def _show_vulnerability_details(self, event, port: Dict[str, Any], vulnerability_info: Dict[str, Any]):
+        """Show vulnerability details dialog.
+
+        Args:
+            event: Click event
+            port: Port dictionary
+            vulnerability_info: Vulnerability summary dictionary
+        """
+        from ..components.dialogs import VulnerabilityDetailsDialog
+
+        port_num = port.get("port", 0)
+        process_name = port.get("process", "Unknown")
+
+        VulnerabilityDetailsDialog(
+            self.winfo_toplevel(),
+            port_num=port_num,
+            process_name=process_name,
+            vulnerability_info=vulnerability_info,
+        )
 
     def _on_row_click(self, event, index: int, port: Dict[str, Any], row_frame: ctk.CTkFrame):
         """Handle row click with multi-selection support.
