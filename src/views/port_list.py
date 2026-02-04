@@ -311,7 +311,35 @@ class PortListView(ctk.CTkFrame):
         if not self.selected_port:
             return
 
-        # TODO: Show confirmation dialog and release port
+        # Show confirmation dialog before port release
+        from ..components.dialogs import ConfirmationDialog
+
+        process_name = self.selected_port.get("process", "Unknown")
+        port_num = self.selected_port.get("port", "?")
+        pid = self.selected_port.get("pid", "?")
+
+        # Create and display confirmation dialog
+        self.confirmation_dialog = ConfirmationDialog(
+            self.winfo_toplevel(),
+            title="Confirm Port Release",
+            message=f"Are you sure you want to release port {port_num}?",
+            process_name=f"{process_name} (PID: {pid})",
+            on_confirm=self._do_release,
+            on_cancel=self._on_dialog_cancel,
+        )
+
+    def _do_release(self):
+        """Execute the port release after confirmation."""
+        if not self.selected_port:
+            return
+
+        # TODO: Implement actual port release logic
+        # For now, just refresh the list
+        self.refresh()
+
+    def _on_dialog_cancel(self):
+        """Handle dialog cancel."""
+        # Dialog is already destroyed by the dialog itself
         pass
 
     def _on_search_change(self, *args):

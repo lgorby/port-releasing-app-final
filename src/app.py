@@ -133,10 +133,18 @@ class PortManagerApp:
 
     def refresh_data(self):
         """Refresh port data in the current view."""
-        if self.current_view == "dashboard" and self.dashboard_view:
-            self.dashboard_view.refresh()
-        elif self.current_view == "port_list" and self.port_list_view:
-            self.port_list_view.refresh()
+        # Show loading state on navbar
+        self.navbar.set_loading(True)
+        self.root.update()  # Force UI update to show loading state
+
+        try:
+            if self.current_view == "dashboard" and self.dashboard_view:
+                self.dashboard_view.refresh()
+            elif self.current_view == "port_list" and self.port_list_view:
+                self.port_list_view.refresh()
+        finally:
+            # Always restore navbar to non-loading state
+            self.navbar.set_loading(False)
 
     def _add_command_to_history(self, command: str):
         """Add a command to the CLI history."""

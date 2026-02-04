@@ -115,3 +115,10 @@ class NavigationBar(ctk.CTkFrame):
         """Handle refresh click."""
         if self.on_refresh:
             self.on_refresh()
+
+    def set_loading(self, loading: bool):
+        """Set the loading state of the refresh button."""
+        if loading:
+            self.refresh_btn.configure(text="Scanning...", state="disabled")
+        else:
+            self.refresh_btn.configure(text="Refresh", state="normal")
