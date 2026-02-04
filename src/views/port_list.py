@@ -165,6 +165,10 @@ class PortListView(ctk.CTkFrame):
         self.winfo_toplevel().bind("<Control-a>", self._on_select_all)
         self.winfo_toplevel().bind("<Control-A>", self._on_select_all)
 
+        # Bind Ctrl+Shift+P to select all ports for the current process
+        self.winfo_toplevel().bind("<Control-Shift-p>", self._on_select_process)
+        self.winfo_toplevel().bind("<Control-Shift-P>", self._on_select_process)
+
     def _create_headers(self):
         """Create table column headers with click sorting."""
         headers = self.COLUMN_CONFIG["headers"]
@@ -478,11 +482,16 @@ class PortListView(ctk.CTkFrame):
         click_handler = lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf)
         row_frame.bind("<Button-1>", click_handler)
 
+        # Bind right-click for context menu
+        right_click_handler = lambda e, idx=index, p=port, rf=row_frame: self._on_row_right_click(e, idx, p, rf)
+        row_frame.bind("<Button-3>", right_click_handler)
+
         # Port number with tooltip showing description
         port_num = port.get("port", "")
         port_label = ctk.CTkLabel(row_frame, text=str(port_num), width=minwidths[0], anchor="w")
         port_label.grid(row=0, column=0, padx=5, pady=5, sticky="ew")
         port_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
+        port_label.bind("<Button-3>", right_click_handler)
 
         # Add tooltip showing port description if available
         port_description = self.classifier.get_description(port_num)
@@ -493,16 +502,19 @@ class PortListView(ctk.CTkFrame):
         protocol_label = ctk.CTkLabel(row_frame, text=port.get("protocol", ""), width=minwidths[1], anchor="w")
         protocol_label.grid(row=0, column=1, padx=5, pady=5, sticky="ew")
         protocol_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
+        protocol_label.bind("<Button-3>", right_click_handler)
 
         # Process name
         process_label = ctk.CTkLabel(row_frame, text=port.get("process", ""), width=minwidths[2], anchor="w")
         process_label.grid(row=0, column=2, padx=5, pady=5, sticky="ew")
         process_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
+        process_label.bind("<Button-3>", right_click_handler)
 
         # PID
         pid_label = ctk.CTkLabel(row_frame, text=str(port.get("pid", "")), width=minwidths[3], anchor="w")
         pid_label.grid(row=0, column=3, padx=5, pady=5, sticky="ew")
         pid_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
+        pid_label.bind("<Button-3>", right_click_handler)
 
         # Status indicator with tooltip showing recommendation
         # Priority: Conflict > Suspicious > Risk
@@ -529,6 +541,7 @@ class PortListView(ctk.CTkFrame):
         )
         status_label.grid(row=0, column=4, padx=5, pady=5, sticky="ew")
         status_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
+        status_label.bind("<Button-3>", right_click_handler)
 
         # Add tooltip with recommendation text
         tooltip_text = recommendation.get("text", "")
@@ -671,6 +684,148 @@ class PortListView(ctk.CTkFrame):
         self._update_selection_count()
 
         return "break"  # Prevent default Ctrl+A behavior (select all text)
+
+    def _on_row_right_click(self, event, index: int, port: Dict[str, Any], row_frame: ctk.CTkFrame):
+        """Handle right-click on a row to show context menu.
+
+        Args:
+            event: Tkinter event with click coordinates
+            index: Index of the clicked row in filtered_ports
+            port: Port dictionary for the clicked row
+            row_frame: The frame widget of the clicked row
+        """
+        import tkinter as tk
+
+        # First, select the row if not already selected
+        if index not in self.selected_indices:
+            # Clear previous selection and select this row
+            self._clear_selection_highlighting()
+            self.selected_indices = {index}
+            self.last_selected_index = index
+            row_frame.configure(fg_color="#2196F3")
+            self._update_selected_ports_list()
+            self._update_selection_count()
+
+        # Get process name for context menu
+        process_name = port.get("process", "Unknown")
+
+        # Count how many ports belong to this process
+        process_port_count = sum(
+            1 for p in self.filtered_ports if p.get("process") == process_name
+        )
+
+        # Check how many ports of this process are already selected
+        selected_process_ports = sum(
+            1 for idx in self.selected_indices
+            if 0 <= idx < len(self.filtered_ports) and
+               self.filtered_ports[idx].get("process") == process_name
+        )
+
+        # Create context menu
+        context_menu = tk.Menu(self.winfo_toplevel(), tearoff=0)
+
+        # Add "Select all ports for this process" option
+        if process_port_count > 1:
+            if selected_process_ports < process_port_count:
+                context_menu.add_command(
+                    label=f"Select all ports for '{process_name}' ({process_port_count})",
+                    command=lambda: self._select_ports_for_process(process_name)
+                )
+            if selected_process_ports > 0:
+                context_menu.add_command(
+                    label=f"Deselect all ports for '{process_name}'",
+                    command=lambda: self._deselect_ports_for_process(process_name)
+                )
+
+        # Add separator and other options
+        if process_port_count > 1:
+            context_menu.add_separator()
+
+        context_menu.add_command(
+            label="Select All (Ctrl+A)",
+            command=self._on_select_all
+        )
+
+        if self.selected_indices:
+            context_menu.add_command(
+                label="Clear Selection",
+                command=self._clear_all_selection
+            )
+
+        # Display the context menu
+        try:
+            context_menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            context_menu.grab_release()
+
+    def _select_ports_for_process(self, process_name: str):
+        """Select all ports belonging to a specific process.
+
+        Args:
+            process_name: Name of the process to select ports for
+        """
+        for idx, port in enumerate(self.filtered_ports):
+            if port.get("process") == process_name:
+                self.selected_indices.add(idx)
+                if idx in self.row_frames:
+                    self.row_frames[idx].configure(fg_color="#2196F3")
+
+        # Update state
+        self._update_selected_ports_list()
+        self._update_selection_count()
+
+        # Update button states
+        if self.selected_indices:
+            self.release_btn.configure(state="normal")
+            self.force_kill_btn.configure(state="normal")
+            if self.selected_ports_list:
+                self.selected_port = self.selected_ports_list[0]
+
+    def _deselect_ports_for_process(self, process_name: str):
+        """Deselect all ports belonging to a specific process.
+
+        Args:
+            process_name: Name of the process to deselect ports for
+        """
+        for idx, port in enumerate(self.filtered_ports):
+            if port.get("process") == process_name:
+                self.selected_indices.discard(idx)
+                if idx in self.row_frames:
+                    self.row_frames[idx].configure(fg_color="transparent")
+
+        # Update state
+        self._update_selected_ports_list()
+        self._update_selection_count()
+
+        # Update button states
+        if not self.selected_indices:
+            self.release_btn.configure(state="disabled")
+            self.force_kill_btn.configure(state="disabled")
+            self.selected_port = None
+        elif self.selected_ports_list:
+            self.selected_port = self.selected_ports_list[0]
+
+    def _clear_all_selection(self):
+        """Clear all selected rows."""
+        self._clear_selection_highlighting()
+        self.selected_indices = set()
+        self.selected_ports_list = []
+        self.selected_port = None
+        self.selected_row_frame = None
+        self.release_btn.configure(state="disabled")
+        self.force_kill_btn.configure(state="disabled")
+        self._update_selection_count()
+
+    def _on_select_process(self, event=None):
+        """Handle Ctrl+Shift+P to select all ports for the currently selected process."""
+        if not self.selected_port:
+            return "break"
+
+        process_name = self.selected_port.get("process", "")
+        if process_name:
+            self._select_ports_for_process(process_name)
+
+        return "break"
 
     def _on_release_click(self):
         """Handle release button click."""

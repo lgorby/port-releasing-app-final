@@ -377,6 +377,7 @@ class DashboardView(ctk.CTkFrame):
         # Classify ports
         stats = {"safe": 0, "caution": 0, "critical": 0}
         suspicious_ports = []
+        conflict_ports = []
         for port in self.ports:
             risk = self.classifier.classify(port)
             stats[risk] += 1
@@ -385,6 +386,10 @@ class DashboardView(ctk.CTkFrame):
             if self.classifier.is_suspicious(port):
                 suspicious_ports.append(port)
 
+            # Check for port conflicts
+            if self.classifier.has_conflict(port) or self.classifier.has_socket_issue(port):
+                conflict_ports.append(port)
+
         # Update cards
         total = len(self.ports)
         self.total_card["value_label"].configure(text=str(total))
@@ -392,33 +397,45 @@ class DashboardView(ctk.CTkFrame):
         self.caution_card["value_label"].configure(text=str(stats["caution"]))
         self.critical_card["value_label"].configure(text=str(stats["critical"]))
 
-        # Update alerts for suspicious ports
-        self._update_alerts(suspicious_ports)
+        # Update alerts for suspicious and conflicting ports
+        self._update_alerts(suspicious_ports, conflict_ports)
 
         # Update port usage statistics
         self._update_statistics(self.ports)
 
         self._hide_loading()
 
-    def _update_alerts(self, suspicious_ports: List[Dict[str, Any]]):
-        """Update the alerts section with suspicious ports.
+    def _update_alerts(self, suspicious_ports: List[Dict[str, Any]], conflict_ports: List[Dict[str, Any]] = None):
+        """Update the alerts section with suspicious and conflicting ports.
 
         Args:
             suspicious_ports: List of port dictionaries that are suspicious
+            conflict_ports: List of port dictionaries with conflicts
         """
+        if conflict_ports is None:
+            conflict_ports = []
+
         # Clear existing alert items
         for widget in self.alerts_list_frame.winfo_children():
             widget.destroy()
 
         # Filter out dismissed alerts
-        visible_alerts = []
+        visible_suspicious = []
         for port in suspicious_ports:
-            alert_key = (port.get("port"), port.get("pid"))
+            alert_key = ("suspicious", port.get("port"), port.get("pid"))
             if alert_key not in self.dismissed_alerts:
-                visible_alerts.append(port)
+                visible_suspicious.append(port)
+
+        visible_conflicts = []
+        for port in conflict_ports:
+            alert_key = ("conflict", port.get("port"), port.get("pid"))
+            if alert_key not in self.dismissed_alerts:
+                visible_conflicts.append(port)
+
+        total_alerts = len(visible_suspicious) + len(visible_conflicts)
 
         # Hide alerts section if no alerts
-        if not visible_alerts:
+        if total_alerts == 0:
             self.alerts_frame.grid_forget()
             return
 
@@ -426,35 +443,64 @@ class DashboardView(ctk.CTkFrame):
         self.alerts_frame.grid(row=2, column=0, sticky="ew", padx=20, pady=10)
 
         # Update header with count
+        alert_parts = []
+        if visible_suspicious:
+            alert_parts.append(f"{len(visible_suspicious)} suspicious")
+        if visible_conflicts:
+            alert_parts.append(f"{len(visible_conflicts)} conflict{'s' if len(visible_conflicts) != 1 else ''}")
+
         self.alerts_title.configure(
-            text=f"⚠️ Security Alerts ({len(visible_alerts)} suspicious port{'s' if len(visible_alerts) != 1 else ''})"
+            text=f"⚠️ Security Alerts ({', '.join(alert_parts)})"
         )
 
-        # Create alert items
-        for i, port in enumerate(visible_alerts):
-            self._create_alert_item(i, port)
+        # Create alert items - suspicious first, then conflicts
+        row_index = 0
+        for port in visible_suspicious:
+            self._create_alert_item(row_index, port, alert_type="suspicious")
+            row_index += 1
 
-    def _create_alert_item(self, index: int, port: Dict[str, Any]):
+        for port in visible_conflicts:
+            self._create_alert_item(row_index, port, alert_type="conflict")
+            row_index += 1
+
+    def _create_alert_item(self, index: int, port: Dict[str, Any], alert_type: str = "suspicious"):
         """Create an individual alert item.
 
         Args:
             index: Row index
             port: Port dictionary
+            alert_type: Type of alert - "suspicious" or "conflict"
         """
         port_num = port.get("port", 0)
         process = port.get("process", "Unknown")
         pid = port.get("pid", 0)
-        suspicious_reason = self.classifier.get_suspicious_reason(port_num)
+
+        # Different colors for different alert types
+        if alert_type == "conflict":
+            bg_color = "#880E4F"  # Dark pink for conflicts
+            text_color = "#FCE4EC"
+            reason_color = "#F48FB1"
+            hover_color = "#AD1457"
+            conflict_info = self.classifier.get_conflict_info(port)
+            reason = conflict_info.get("message", "Port conflict detected") if conflict_info else "Port conflict"
+            icon = "!"
+        else:
+            bg_color = "#6A1B9A"  # Purple for suspicious
+            text_color = "#F3E5F5"
+            reason_color = "#CE93D8"
+            hover_color = "#8E24AA"
+            reason = self.classifier.get_suspicious_reason(port_num) or "Suspicious port"
+            icon = "⚠️"
 
         # Alert item frame
-        item_frame = ctk.CTkFrame(self.alerts_list_frame, fg_color="#6A1B9A", corner_radius=8)
+        item_frame = ctk.CTkFrame(self.alerts_list_frame, fg_color=bg_color, corner_radius=8)
         item_frame.grid(row=index, column=0, sticky="ew", pady=3)
         item_frame.grid_columnconfigure(1, weight=1)
 
         # Warning icon
         icon_label = ctk.CTkLabel(
             item_frame,
-            text="⚠️",
+            text=icon,
             font=ctk.CTkFont(size=20),
             width=30,
         )
@@ -466,23 +512,28 @@ class DashboardView(ctk.CTkFrame):
         content_frame.grid_columnconfigure(0, weight=1)
 
         # Port and process info
+        title_text = f"Port {port_num} - {process} (PID: {pid})"
+        if alert_type == "conflict":
+            title_text = f"[CONFLICT] {title_text}"
+
         title_label = ctk.CTkLabel(
             content_frame,
-            text=f"Port {port_num} - {process} (PID: {pid})",
+            text=title_text,
             font=ctk.CTkFont(size=13, weight="bold"),
-            text_color="#F3E5F5",
+            text_color=text_color,
             anchor="w",
         )
         title_label.grid(row=0, column=0, sticky="w")
 
         # Reason
-        if suspicious_reason:
+        if reason:
             reason_label = ctk.CTkLabel(
                 content_frame,
-                text=suspicious_reason,
+                text=reason,
                 font=ctk.CTkFont(size=11),
-                text_color="#CE93D8",
+                text_color=reason_color,
                 anchor="w",
+                wraplength=600,
             )
             reason_label.grid(row=1, column=0, sticky="w")
 
@@ -490,33 +541,38 @@ class DashboardView(ctk.CTkFrame):
         dismiss_btn = ctk.CTkButton(
             item_frame,
             text="✕",
-            command=lambda p=port: self._dismiss_alert(p),
+            command=lambda p=port, t=alert_type: self._dismiss_alert(p, t),
             width=30,
             height=30,
             fg_color="transparent",
-            hover_color="#8E24AA",
-            text_color="#E1BEE7",
+            hover_color=hover_color,
+            text_color=text_color,
         )
         dismiss_btn.grid(row=0, column=2, padx=10, pady=10)
 
-    def _dismiss_alert(self, port: Dict[str, Any]):
+    def _dismiss_alert(self, port: Dict[str, Any], alert_type: str = "suspicious"):
         """Dismiss a single alert.
 
         Args:
             port: Port dictionary to dismiss
+            alert_type: Type of alert - "suspicious" or "conflict"
         """
-        alert_key = (port.get("port"), port.get("pid"))
+        alert_key = (alert_type, port.get("port"), port.get("pid"))
         self.dismissed_alerts.add(alert_key)
 
         # Re-update alerts to reflect dismissal
         suspicious_ports = [p for p in self.ports if self.classifier.is_suspicious(p)]
-        self._update_alerts(suspicious_ports)
+        conflict_ports = [p for p in self.ports if self.classifier.has_conflict(p) or self.classifier.has_socket_issue(p)]
+        self._update_alerts(suspicious_ports, conflict_ports)
 
     def _dismiss_all_alerts(self):
         """Dismiss all current alerts."""
         for port in self.ports:
             if self.classifier.is_suspicious(port):
-                alert_key = (port.get("port"), port.get("pid"))
+                alert_key = ("suspicious", port.get("port"), port.get("pid"))
+                self.dismissed_alerts.add(alert_key)
+            if self.classifier.has_conflict(port) or self.classifier.has_socket_issue(port):
+                alert_key = ("conflict", port.get("port"), port.get("pid"))
                 self.dismissed_alerts.add(alert_key)
 
         # Hide alerts section

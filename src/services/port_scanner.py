@@ -59,6 +59,7 @@ class PortScanner:
                     "pid": conn.pid or 0,
                     "status": conn.status if hasattr(conn, 'status') else "UNKNOWN",
                     "local_address": f"{conn.laddr.ip}:{conn.laddr.port}",
+                    "ip": conn.laddr.ip,  # Just the IP for filtering
                 }
 
                 # Add remote address if available
@@ -83,13 +84,45 @@ class PortScanner:
             if raise_errors:
                 raise self.last_error
 
-        # Remove duplicates based on port and protocol
+        # Track conflicts and TIME_WAIT states
+        port_processes = {}  # (port, protocol) -> list of (pid, process, status)
+        for port in ports:
+            key = (port["port"], port["protocol"])
+            if key not in port_processes:
+                port_processes[key] = []
+            port_processes[key].append({
+                "pid": port["pid"],
+                "process": port["process"],
+                "status": port["status"],
+                "ip": port.get("ip", ""),
+            })
+
+        # Remove duplicates based on port and protocol, but add conflict info
         seen = set()
         unique_ports = []
         for port in ports:
             key = (port["port"], port["protocol"])
             if key not in seen:
                 seen.add(key)
+
+                # Add conflict information
+                port_entries = port_processes[key]
+                unique_pids = set(e["pid"] for e in port_entries if e["pid"])
+                unique_processes = set(e["process"] for e in port_entries if e["process"] != "Unknown")
+
+                # Detect conflicts: multiple PIDs using same port
+                has_conflict = len(unique_pids) > 1
+
+                # Detect TIME_WAIT or other problematic states
+                states = [e["status"] for e in port_entries]
+                has_time_wait = any(s in ("TIME_WAIT", "CLOSE_WAIT", "FIN_WAIT1", "FIN_WAIT2") for s in states)
+
+                port["has_conflict"] = has_conflict
+                port["conflict_processes"] = list(unique_processes) if has_conflict else []
+                port["conflict_pids"] = list(unique_pids) if has_conflict else []
+                port["has_time_wait"] = has_time_wait
+                port["socket_states"] = list(set(states))
+
                 unique_ports.append(port)
 
         # Sort by port number
@@ -161,3 +194,47 @@ class PortScanner:
             True if port is active, False otherwise
         """
         return self.get_port_info(port, protocol) is not None
+
+    def get_network_interfaces(self) -> List[str]:
+        """
+        Get list of unique network interfaces (IP addresses) from active ports.
+
+        Returns:
+            List of unique IP addresses with ports bound to them
+        """
+        ports = self.scan()
+        interfaces = set()
+
+        for port in ports:
+            ip = port.get("ip", "")
+            if ip:
+                interfaces.add(ip)
+
+        # Sort interfaces: localhost first, then by IP
+        def sort_key(ip):
+            if ip in ("127.0.0.1", "::1", "localhost"):
+                return (0, ip)
+            elif ip.startswith("0.0.0.0") or ip == "::":
+                return (1, ip)
+            elif ip.startswith("192.168.") or ip.startswith("10.") or ip.startswith("172."):
+                return (2, ip)
+            else:
+                return (3, ip)
+
+        return sorted(interfaces, key=sort_key)
+
+    @staticmethod
+    def is_localhost(ip: str) -> bool:
+        """Check if an IP address is a localhost address."""
+        return ip in ("127.0.0.1", "::1", "localhost", "0.0.0.0", "::")
+
+    @staticmethod
+    def is_external(ip: str) -> bool:
+        """Check if an IP address is an external/public interface."""
+        if PortScanner.is_localhost(ip):
+            return False
+        # Wildcard addresses are both local and external
+        if ip in ("0.0.0.0", "::"):
+            return True
+        # All other addresses are considered external
+        return True

@@ -265,3 +265,74 @@ class PortClassifier:
             result["text"] = f"⚠️ SUSPICIOUS PORT: {suspicious_reason}. Consider investigating this activity."
 
         return result
+
+    def has_conflict(self, port_info: Dict[str, Any]) -> bool:
+        """
+        Check if a port has a conflict (multiple processes).
+
+        Args:
+            port_info: Dictionary containing port information
+
+        Returns:
+            True if port has conflict, False otherwise
+        """
+        return port_info.get("has_conflict", False)
+
+    def has_socket_issue(self, port_info: Dict[str, Any]) -> bool:
+        """
+        Check if a port has socket state issues (TIME_WAIT, etc).
+
+        Args:
+            port_info: Dictionary containing port information
+
+        Returns:
+            True if port has socket state issues, False otherwise
+        """
+        return port_info.get("has_time_wait", False)
+
+    def get_conflict_info(self, port_info: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """
+        Get detailed conflict information for a port.
+
+        Args:
+            port_info: Dictionary containing port information
+
+        Returns:
+            Dictionary with conflict details or None if no conflict
+        """
+        has_conflict = port_info.get("has_conflict", False)
+        has_time_wait = port_info.get("has_time_wait", False)
+
+        if not has_conflict and not has_time_wait:
+            return None
+
+        conflict_info = {
+            "type": [],
+            "message": "",
+            "suggestion": "",
+        }
+
+        port = port_info.get("port", 0)
+        protocol = port_info.get("protocol", "TCP")
+
+        if has_conflict:
+            processes = port_info.get("conflict_processes", [])
+            pids = port_info.get("conflict_pids", [])
+            conflict_info["type"].append("process_conflict")
+            conflict_info["message"] = f"Multiple processes bound to {protocol} port {port}: {', '.join(processes)}"
+            conflict_info["conflicting_processes"] = processes
+            conflict_info["conflicting_pids"] = pids
+            conflict_info["suggestion"] = "Release one of the conflicting processes to free the port."
+
+        if has_time_wait:
+            states = port_info.get("socket_states", [])
+            conflict_info["type"].append("socket_state")
+            if has_conflict:
+                conflict_info["message"] += f"\nSocket in problematic state: {', '.join(states)}"
+            else:
+                conflict_info["message"] = f"Port {port} has connections in problematic state: {', '.join(states)}"
+            conflict_info["socket_states"] = states
+            if not conflict_info["suggestion"]:
+                conflict_info["suggestion"] = "Wait for connection to fully close or restart the application."
+
+        return conflict_info
