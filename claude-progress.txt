@@ -1390,3 +1390,89 @@ Process selection (Feature #63):
 - Port scanner detected 350-400 ports across tests
 - All changes committed to git
 
+
+## Session 19 - 2026-02-04
+
+### Features Completed (Batch #66, #68, #69):
+
+1. Feature #66: Network interface filtering - PASSED
+   - Added interface_var and interface_menu to PortListView
+   - Filter options: All, Localhost, External, and specific IPs discovered on system
+   - Localhost filter shows only 127.0.0.1, ::1 bound ports
+   - External filter shows non-localhost ports (includes 0.0.0.0, :: wildcards)
+   - Specific IP filter shows only ports bound to that IP
+   - Filter works in combination with protocol and search filters
+   - Clear filters resets interface filter to "All"
+   - Count label updates with filtered results
+   - Created test_feature_66_interface_filter.py for verification
+   - Created test_feature_66_visual.py for visual tests
+   - Screenshots: feature_66_*.png
+
+2. Feature #68: Time-based filtering - PASSED
+   - Added first_seen timestamp tracking to PortScanner (class-level cache)
+   - Added first_seen_datetime for human-readable display
+   - Added time_filter_var and time_filter_menu to PortListView
+   - Filter options: All time, Last 5 minutes, Last 15 minutes, Last hour, Last 24 hours
+   - Time filter correctly excludes ports with first_seen older than cutoff
+   - Timestamps persist across rescans (don't update on subsequent scans)
+   - Filter works with protocol, interface, and search filters
+   - Clear filters resets time filter to "All time"
+   - Created test_feature_68_time_filter.py for verification
+
+3. Feature #69: Process path search - PASSED
+   - Added _get_process_path method to PortScanner using psutil.Process.exe()
+   - Added process_path field to port info dictionary
+   - Search now matches: port number, process name, AND full executable path
+   - Path search is case-insensitive
+   - Path search normalizes forward/backslashes for cross-platform compatibility
+   - Process path visible in tooltip on process name column
+   - Path search works with all filters (protocol, time, interface)
+   - Created test_feature_69_process_path.py for verification
+
+### Current Status:
+- 68/78 features passing (87.2%)
+- Features #66, #68, #69 verified and marked passing
+
+### Code Changes Made:
+
+**src/services/port_scanner.py:**
+- Added class-level _first_seen_times cache for timestamp tracking
+- Added first_seen and first_seen_datetime to port info
+- Added _get_process_path method for full executable path
+- Added process_path to port info dictionary
+- Added get_time_filters, cleanup_stale_timestamps, reset_timestamps methods
+- Added is_localhost, is_external static methods
+- Added get_network_interfaces method
+
+**src/views/port_list.py:**
+- Added interface_var and interface_menu (column 2)
+- Added time_filter_var and time_filter_menu (column 3)
+- Updated column positions for clear_btn (column 4) and count_label (column 5)
+- Updated _apply_filters to include interface, time, and path filtering
+- Added _is_localhost_ip helper method
+- Updated _update_interface_options to populate dropdown dynamically
+- Updated _clear_filters to reset all filter vars
+- Added process path tooltip to process name column
+- Search now includes process_path with slash normalization
+
+### Test Files Added:
+- test_feature_66_interface_filter.py
+- test_feature_66_visual.py
+- test_feature_68_time_filter.py
+- test_feature_69_process_path.py
+
+### Screenshots Added:
+- screenshots/feature_66_port_list_with_filter.png
+- screenshots/feature_66_localhost_filter.png
+- screenshots/feature_66_external_filter.png
+- screenshots/feature_66_specific_ip_filter.png
+- screenshots/feature_66_combined_filter.png
+- screenshots/feature_66_cleared_filters.png
+
+### Technical Notes:
+- Port scanner detected 300-470 ports across tests
+- Time tracking uses (port, protocol, pid) as key for uniqueness
+- First_seen persists in class-level dict, survives object recreation
+- Interface filter dynamically populates from discovered network interfaces
+- Path normalization converts \ to / for consistent matching
+- All changes committed to git with descriptive messages
