@@ -315,3 +315,53 @@ python test_platform_detection.py
 - Test for Feature #37 uses mocking to avoid actually killing processes
 - All changes committed to git
 
+## Session 8 - 2026-02-04
+
+### Features Completed:
+18. Feature #17: Port list shows all required columns - PASSED
+    - Created test_feature_17_columns.py for column verification
+    - Verified all 5 columns exist: Port, Protocol, Process, PID, Status
+    - Tested header existence and row data display
+    - Verified column order is correct
+
+19. Feature #18: Port list columns are sortable - PASSED
+    - Implemented sorting functionality in port_list.py
+    - Added sort_column, sort_ascending state variables
+    - Made column headers clickable with cursor change
+    - Implemented _on_header_click, _sort_ports, _update_header_indicators
+    - Added up/down arrow indicators on sorted column
+    - Supports sorting by: Port (numeric), Protocol, Process (case-insensitive), PID (numeric), Status (risk level)
+    - Sort persists after filtering
+
+20. Feature #20: Port list is scrollable - PASSED
+    - Created test_feature_20_scrollable.py for scroll verification
+    - Verified CTkScrollableFrame is used for port list
+    - Tested 100 rows render correctly and all accessible
+    - Verified first, middle, and last rows can be clicked
+    - Tested scrollable works correctly after filtering
+    - Verified empty state displays "No ports found"
+
+### Current Status:
+- 25/58 features passing (43.1%)
+- 4 features in progress (being worked on by other agents)
+
+### Test Files Added:
+- test_feature_17_columns.py - Feature #17 column verification
+- test_feature_18_sorting.py - Feature #18 sorting verification
+- test_feature_20_scrollable.py - Feature #20 scrollable verification
+
+### Code Changes Made:
+- src/views/port_list.py - Added sortable columns implementation:
+  - Added sort_column, sort_ascending, header_labels state
+  - Added header_to_key mapping for sorting
+  - Made headers clickable with hand cursor
+  - Added _on_header_click, _update_header_indicators, _sort_ports methods
+  - Sort applied during _apply_filters to maintain sort order
+
+### Technical Notes:
+- All Tkinter error messages during tests are cleanup warnings (don't affect results)
+- Sorting uses case-insensitive comparison for strings
+- Risk level sorting: safe(0) < caution(1) < critical(2)
+- Arrow indicators: Up triangle for ascending, Down triangle for descending
+- All changes committed to git
+
