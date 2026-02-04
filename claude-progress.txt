@@ -719,3 +719,105 @@ python test_platform_detection.py
 - Loading state shown via navbar 'Scanning...' button + loading label
 - All tests pass consistently
 - All changes committed to git
+
+## Session 13 - 2026-02-04
+
+### Features Completed:
+36. Feature #52: Theme toggle switches modes - PASSED
+    - Created test_feature_52_theme_toggle.py for programmatic verification
+    - Created test_feature_52_visual.py for visual verification
+    - Verified theme changes immediately from Dark to Light on toggle
+    - Verified theme reverts back to Dark on second toggle
+    - Verified multiple toggles maintain consistency
+    - Verified navbar "Toggle Theme" button works correctly
+    - Screenshots captured: dark before, light after, dark reverted
+
+37. Feature #53: Theme persists during session - PASSED
+    - Created test_feature_53_theme_persistence.py for verification
+    - Verified Dark mode persists after navigating to Port List
+    - Verified Dark mode persists after navigating back to Dashboard
+    - Verified Dark mode persists through rapid navigation (5 cycles)
+    - Verified Dark mode persists after search and filter actions
+    - Verified Light mode also persists correctly during session
+    - Screenshots captured at various stages showing consistent theme
+
+### Current Status:
+- 45/59 features passing (76.3%)
+- Theme category features #52, #53 verified
+
+### Test Files Added:
+- test_feature_52_theme_toggle.py - Theme toggle programmatic verification
+- test_feature_52_visual.py - Theme toggle visual verification
+- test_feature_53_theme_persistence.py - Theme persistence verification
+
+### Screenshots Added:
+- screenshots/theme_toggle_dark_before.png - Initial dark mode
+- screenshots/theme_toggle_light.png - After first toggle (light)
+- screenshots/theme_toggle_dark_after.png - After second toggle (dark reverted)
+- screenshots/theme_persist_initial_dark.png - Dark mode on Dashboard
+- screenshots/theme_persist_port_list.png - Dark mode persisted to Port List
+- screenshots/theme_persist_after_actions.png - Dark mode after search/filter
+- screenshots/theme_persist_light_final.png - Light mode persistence verified
+
+### Technical Notes:
+- Theme toggle uses ctk.set_appearance_mode() / ctk.get_appearance_mode()
+- Toggle callback in navbar.py calls app.toggle_theme()
+- Theme persists because CustomTkinter maintains global appearance mode
+- No explicit state storage needed - CTK handles it internally
+- Port scanner detected 156-321 ports across tests
+- All changes committed to git
+
+## Session 13 - 2026-02-04
+
+### Features Completed:
+36. Feature #5: Window resizing works correctly - PASSED
+    - Created test_feature_5_window_resize.py for programmatic verification
+    - Created test_feature_5_visual.py for visual screenshots
+    - Created test_feature_5_portlist_resize.py for Port List specific tests
+    
+    Verification Steps Completed:
+    1. Launch application - Initial size 1200x800 verified
+    2. Drag window edges to resize - Content adjusts properly at all sizes
+    3. No UI elements cut off or overlapping - Verified at all sizes
+    4. Minimum window size constraint (900x600) enforced - Verified
+    
+    Test Results:
+    - Grid weights test: PASS - Content row expands (weight=1)
+    - Min size enforcement: Requesting 500x400 returns 900x600
+    - Content visibility at all sizes: PASS
+    - All major elements visible at minimum size:
+      - navbar: 880x48
+      - content_frame: 629x532
+      - cli_panel: 243x532
+      - divider: 8x532
+
+### Current Status:
+- 40/59 features passing (67.8%)
+- Feature #5 verified and marked passing
+
+### Test Files Added:
+- test_feature_5_window_resize.py - Comprehensive resize tests
+- test_feature_5_visual.py - Visual screenshots at various sizes
+- test_feature_5_portlist_resize.py - Port List view resize tests
+
+### Screenshots Added:
+- screenshots/resize_1_initial_1200x800.png - Initial window size
+- screenshots/resize_2_min_size_900x600.png - Minimum size
+- screenshots/resize_3_wide_1600x600.png - Wide window
+- screenshots/resize_4_tall_900x800.png - Tall window
+- screenshots/resize_5_large_1400x900.png - Large window
+- screenshots/resize_6_portlist_large.png - Port List large
+- screenshots/resize_7_portlist_min.png - Port List minimum
+- screenshots/resize_8_dashboard_restored.png - Dashboard restored
+- screenshots/portlist_resize_1200x800.png - Port List at default
+- screenshots/portlist_resize_900x600.png - Port List at minimum
+
+### Technical Notes:
+- Window uses grid layout with proper weight configuration:
+  - Root: column 0 weight=1, row 0 (navbar) weight=0, row 1 (content) weight=1
+  - main_container: column 0 (content) weight=1, columns 1-2 (divider, CLI) weight=0
+  - content_frame: column 0 weight=1, row 0 weight=1
+- Minimum size set via root.minsize(900, 600)
+- All UI elements remain visible and usable at minimum size
+- Port scanner detected 156-197 ports across tests
+- All changes committed to git
