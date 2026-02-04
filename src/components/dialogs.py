@@ -599,3 +599,200 @@ class SuccessDialog(ctk.CTkToplevel):
         if self.on_close:
             self.on_close()
         self.destroy()
+
+
+class ForceKillWarningDialog(ctk.CTkToplevel):
+    """
+    Prominent warning dialog for force kill operations.
+
+    This dialog shows a highly visible warning explaining the risks
+    of force killing a process, including potential data loss and
+    system instability.
+    """
+
+    def __init__(
+        self,
+        parent,
+        port_num: int = 0,
+        process_name: str = "",
+        pid: int = 0,
+        risk_level: str = "safe",
+        on_force_kill: Optional[Callable[[], None]] = None,
+        on_cancel: Optional[Callable[[], None]] = None,
+        **kwargs
+    ):
+        """
+        Initialize the force kill warning dialog.
+
+        Args:
+            parent: Parent widget
+            port_num: Port number being released
+            process_name: Name of the process
+            pid: Process ID
+            risk_level: Risk level of the port (safe, caution, critical)
+            on_force_kill: Callback when user confirms force kill
+            on_cancel: Callback when user cancels
+        """
+        super().__init__(parent, **kwargs)
+
+        self.on_force_kill = on_force_kill
+        self.on_cancel = on_cancel
+        self.port_num = port_num
+        self.process_name = process_name
+        self.pid = pid
+        self.risk_level = risk_level
+
+        self.title("⚠ Force Kill Warning")
+        self.geometry("500x350")
+        self.resizable(False, False)
+
+        # Center the dialog
+        self.transient(parent)
+        self.grab_set()
+
+        self._setup_ui()
+
+    def _setup_ui(self):
+        """Set up the dialog UI with prominent warning."""
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+
+        # Main frame with red/orange border for danger indication
+        main_frame = ctk.CTkFrame(self, fg_color=("#FFEBEE", "#3D1F1F"))
+        main_frame.grid(row=0, column=0, sticky="nsew", padx=10, pady=10)
+        main_frame.grid_columnconfigure(0, weight=1)
+
+        # Warning header with danger icon
+        header_frame = ctk.CTkFrame(main_frame, fg_color=("#F44336", "#D32F2F"))
+        header_frame.grid(row=0, column=0, sticky="ew", padx=5, pady=5)
+        header_frame.grid_columnconfigure(0, weight=1)
+
+        warning_header = ctk.CTkLabel(
+            header_frame,
+            text="⚠ DANGER: FORCE KILL",
+            font=ctk.CTkFont(size=20, weight="bold"),
+            text_color="#FFFFFF",
+        )
+        warning_header.grid(row=0, column=0, pady=10)
+
+        # Process information
+        info_frame = ctk.CTkFrame(main_frame, fg_color="transparent")
+        info_frame.grid(row=1, column=0, sticky="ew", padx=15, pady=10)
+        info_frame.grid_columnconfigure(1, weight=1)
+
+        ctk.CTkLabel(
+            info_frame,
+            text="Port:",
+            font=ctk.CTkFont(size=12, weight="bold"),
+        ).grid(row=0, column=0, sticky="w", padx=5, pady=2)
+        ctk.CTkLabel(
+            info_frame,
+            text=str(self.port_num),
+            font=ctk.CTkFont(size=12),
+        ).grid(row=0, column=1, sticky="w", padx=5, pady=2)
+
+        ctk.CTkLabel(
+            info_frame,
+            text="Process:",
+            font=ctk.CTkFont(size=12, weight="bold"),
+        ).grid(row=1, column=0, sticky="w", padx=5, pady=2)
+        ctk.CTkLabel(
+            info_frame,
+            text=f"{self.process_name} (PID: {self.pid})",
+            font=ctk.CTkFont(size=12),
+        ).grid(row=1, column=1, sticky="w", padx=5, pady=2)
+
+        # Risk level indicator
+        risk_colors = {
+            "safe": "#4CAF50",
+            "caution": "#FF9800",
+            "critical": "#F44336",
+        }
+        ctk.CTkLabel(
+            info_frame,
+            text="Risk Level:",
+            font=ctk.CTkFont(size=12, weight="bold"),
+        ).grid(row=2, column=0, sticky="w", padx=5, pady=2)
+        ctk.CTkLabel(
+            info_frame,
+            text=self.risk_level.upper(),
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=risk_colors.get(self.risk_level, "#F44336"),
+        ).grid(row=2, column=1, sticky="w", padx=5, pady=2)
+
+        # Warning messages
+        warnings_frame = ctk.CTkFrame(main_frame, fg_color=("#FFF3E0", "#3D2A1F"))
+        warnings_frame.grid(row=2, column=0, sticky="ew", padx=15, pady=10)
+        warnings_frame.grid_columnconfigure(0, weight=1)
+
+        warning_title = ctk.CTkLabel(
+            warnings_frame,
+            text="⚠ RISKS OF FORCE KILL:",
+            font=ctk.CTkFont(size=14, weight="bold"),
+            text_color="#FF9800",
+        )
+        warning_title.grid(row=0, column=0, sticky="w", padx=10, pady=(10, 5))
+
+        risks = [
+            "• Unsaved data in the application may be LOST",
+            "• System stability may be affected",
+            "• Other applications depending on this process may crash",
+            "• Database connections may not close properly",
+        ]
+
+        # Add extra warning for critical ports
+        if self.risk_level == "critical":
+            risks.append("• CRITICAL: This is a system process - killing it may cause system instability!")
+
+        for i, risk in enumerate(risks):
+            text_color = "#F44336" if "CRITICAL" in risk else "#FF9800"
+            ctk.CTkLabel(
+                warnings_frame,
+                text=risk,
+                font=ctk.CTkFont(size=11),
+                text_color=text_color,
+                anchor="w",
+            ).grid(row=i+1, column=0, sticky="w", padx=15, pady=1)
+
+        # Bottom padding for warnings frame
+        ctk.CTkLabel(warnings_frame, text="").grid(row=len(risks)+1, column=0, pady=5)
+
+        # Buttons frame
+        btn_frame = ctk.CTkFrame(main_frame, fg_color="transparent")
+        btn_frame.grid(row=3, column=0, pady=15)
+
+        cancel_btn = ctk.CTkButton(
+            btn_frame,
+            text="Cancel (Safe)",
+            command=self._on_cancel,
+            width=140,
+            height=40,
+            fg_color=("#4CAF50", "#388E3C"),
+            hover_color=("#388E3C", "#2E7D32"),
+            font=ctk.CTkFont(size=13, weight="bold"),
+        )
+        cancel_btn.grid(row=0, column=0, padx=15)
+
+        force_btn = ctk.CTkButton(
+            btn_frame,
+            text="FORCE KILL",
+            command=self._on_force_kill,
+            width=140,
+            height=40,
+            fg_color=("#F44336", "#D32F2F"),
+            hover_color=("#D32F2F", "#B71C1C"),
+            font=ctk.CTkFont(size=13, weight="bold"),
+        )
+        force_btn.grid(row=0, column=1, padx=15)
+
+    def _on_force_kill(self):
+        """Handle force kill button click."""
+        if self.on_force_kill:
+            self.on_force_kill()
+        self.destroy()
+
+    def _on_cancel(self):
+        """Handle cancel button click."""
+        if self.on_cancel:
+            self.on_cancel()
+        self.destroy()

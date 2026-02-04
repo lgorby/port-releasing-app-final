@@ -13,6 +13,13 @@ if TYPE_CHECKING:
 class PortListView(ctk.CTkFrame):
     """Port list view showing all active ports with search and filter."""
 
+    # Column configuration for consistent alignment
+    COLUMN_CONFIG = {
+        "headers": ["Port", "Protocol", "Process", "PID", "Status"],
+        "weights": [1, 1, 3, 1, 1],  # Process column gets more weight for long names
+        "minwidths": [70, 80, 200, 70, 80],  # Minimum widths for each column
+    }
+
     def __init__(
         self,
         parent,
@@ -126,10 +133,23 @@ class PortListView(ctk.CTkFrame):
         )
         self.release_btn.grid(row=0, column=0, padx=5, pady=5)
 
+        # Force Kill button - prominent warning color
+        self.force_kill_btn = ctk.CTkButton(
+            self.action_frame,
+            text="Force Kill",
+            command=self._on_force_kill_click,
+            state="disabled",
+            fg_color="#F44336",
+            hover_color="#D32F2F",
+        )
+        self.force_kill_btn.grid(row=0, column=1, padx=5, pady=5)
+
     def _create_headers(self):
         """Create table column headers with click sorting."""
-        headers = ["Port", "Protocol", "Process", "PID", "Status"]
-        weights = [1, 1, 2, 1, 1]
+        headers = self.COLUMN_CONFIG["headers"]
+        weights = self.COLUMN_CONFIG["weights"]
+        minwidths = self.COLUMN_CONFIG["minwidths"]
+
         # Map header names to port dict keys
         self.header_to_key = {
             "Port": "port",
@@ -139,15 +159,17 @@ class PortListView(ctk.CTkFrame):
             "Status": "_risk",  # Special key for sorting by risk level
         }
 
-        for i, (header, weight) in enumerate(zip(headers, weights)):
-            self.headers_frame.grid_columnconfigure(i, weight=weight)
+        for i, (header, weight, minwidth) in enumerate(zip(headers, weights, minwidths)):
+            self.headers_frame.grid_columnconfigure(i, weight=weight, minsize=minwidth)
             label = ctk.CTkLabel(
                 self.headers_frame,
                 text=header,
                 font=ctk.CTkFont(weight="bold"),
                 cursor="hand2",  # Change cursor on hover
+                width=minwidth,
+                anchor="w",
             )
-            label.grid(row=0, column=i, padx=10, pady=5, sticky="w")
+            label.grid(row=0, column=i, padx=5, pady=5, sticky="ew")
 
             # Store reference to label for updating sort indicator
             self.header_labels[header] = label
@@ -176,7 +198,7 @@ class PortListView(ctk.CTkFrame):
 
     def _update_header_indicators(self):
         """Update header labels to show sort direction."""
-        base_headers = ["Port", "Protocol", "Process", "PID", "Status"]
+        base_headers = self.COLUMN_CONFIG["headers"]
 
         for header in base_headers:
             label = self.header_labels.get(header)
@@ -329,9 +351,16 @@ class PortListView(ctk.CTkFrame):
             "critical": "#F44336",
         }
 
+        # Get column configuration for consistent alignment with headers
+        weights = self.COLUMN_CONFIG["weights"]
+        minwidths = self.COLUMN_CONFIG["minwidths"]
+
         row_frame = ctk.CTkFrame(self.list_frame)
         row_frame.grid(row=index, column=0, sticky="ew", pady=2)
-        row_frame.grid_columnconfigure((0, 1, 2, 3, 4), weight=1)
+
+        # Apply same column configuration as headers for alignment
+        for col_idx, (weight, minwidth) in enumerate(zip(weights, minwidths)):
+            row_frame.grid_columnconfigure(col_idx, weight=weight, minsize=minwidth)
 
         # Store reference to row frame for selection highlighting
         self.row_frames[index] = row_frame
@@ -342,8 +371,8 @@ class PortListView(ctk.CTkFrame):
 
         # Port number with tooltip showing description
         port_num = port.get("port", "")
-        port_label = ctk.CTkLabel(row_frame, text=str(port_num))
-        port_label.grid(row=0, column=0, padx=10, pady=5, sticky="w")
+        port_label = ctk.CTkLabel(row_frame, text=str(port_num), width=minwidths[0], anchor="w")
+        port_label.grid(row=0, column=0, padx=5, pady=5, sticky="ew")
         port_label.bind("<Button-1>", click_handler)
 
         # Add tooltip showing port description if available
@@ -352,18 +381,18 @@ class PortListView(ctk.CTkFrame):
             Tooltip(port_label, f"Port {port_num}: {port_description}")
 
         # Protocol
-        protocol_label = ctk.CTkLabel(row_frame, text=port.get("protocol", ""))
-        protocol_label.grid(row=0, column=1, padx=10, pady=5, sticky="w")
+        protocol_label = ctk.CTkLabel(row_frame, text=port.get("protocol", ""), width=minwidths[1], anchor="w")
+        protocol_label.grid(row=0, column=1, padx=5, pady=5, sticky="ew")
         protocol_label.bind("<Button-1>", click_handler)
 
         # Process name
-        process_label = ctk.CTkLabel(row_frame, text=port.get("process", ""))
-        process_label.grid(row=0, column=2, padx=10, pady=5, sticky="w")
+        process_label = ctk.CTkLabel(row_frame, text=port.get("process", ""), width=minwidths[2], anchor="w")
+        process_label.grid(row=0, column=2, padx=5, pady=5, sticky="ew")
         process_label.bind("<Button-1>", click_handler)
 
         # PID
-        pid_label = ctk.CTkLabel(row_frame, text=str(port.get("pid", "")))
-        pid_label.grid(row=0, column=3, padx=10, pady=5, sticky="w")
+        pid_label = ctk.CTkLabel(row_frame, text=str(port.get("pid", "")), width=minwidths[3], anchor="w")
+        pid_label.grid(row=0, column=3, padx=5, pady=5, sticky="ew")
         pid_label.bind("<Button-1>", click_handler)
 
         # Status indicator with tooltip showing recommendation
@@ -371,8 +400,10 @@ class PortListView(ctk.CTkFrame):
             row_frame,
             text=risk.capitalize(),
             text_color=colors.get(risk, "#FFFFFF"),
+            width=minwidths[4],
+            anchor="w",
         )
-        status_label.grid(row=0, column=4, padx=10, pady=5, sticky="w")
+        status_label.grid(row=0, column=4, padx=5, pady=5, sticky="ew")
         status_label.bind("<Button-1>", click_handler)
 
         # Add tooltip with recommendation text
@@ -385,6 +416,7 @@ class PortListView(ctk.CTkFrame):
         """Handle row click."""
         self.selected_port = port
         self.release_btn.configure(state="normal")
+        self.force_kill_btn.configure(state="normal")
 
         # Visual highlight: reset previous selection
         if self.selected_row_frame is not None:
@@ -475,6 +507,7 @@ class PortListView(ctk.CTkFrame):
             # Clear selection since port may be gone
             self.selected_port = None
             self.release_btn.configure(state="disabled")
+            self.force_kill_btn.configure(state="disabled")
         else:
             # Build detailed error message with context and suggestions
             error_message = f"Failed to release port {port_num} ({process_name}, PID: {pid})."
@@ -523,7 +556,7 @@ class PortListView(ctk.CTkFrame):
             return "Try running the application as Administrator."
         elif "not found" in error_lower or "no such" in error_lower:
             return "The process may have already terminated. Try refreshing the port list."
-        elif "timeout" in error_lower:
+        elif "timeout" in error_lower or "timed out" in error_lower:
             return "The process is not responding. Try force kill option."
         elif "system" in error_lower or port_num < 1024:
             return "This is a system-level port. Releasing it may require elevated privileges."
@@ -536,6 +569,84 @@ class PortListView(ctk.CTkFrame):
         """Handle dialog cancel."""
         # Dialog is already destroyed by the dialog itself
         pass
+
+    def _on_force_kill_click(self):
+        """Handle force kill button click - shows prominent warning dialog."""
+        if not self.selected_port:
+            return
+
+        from ..components.dialogs import ForceKillWarningDialog
+
+        process_name = self.selected_port.get("process", "Unknown")
+        port_num = self.selected_port.get("port", 0)
+        pid = self.selected_port.get("pid", 0)
+        risk_level = self.classifier.classify(self.selected_port)
+
+        # Show prominent force kill warning dialog
+        self.force_kill_dialog = ForceKillWarningDialog(
+            self.winfo_toplevel(),
+            port_num=port_num,
+            process_name=process_name,
+            pid=pid,
+            risk_level=risk_level,
+            on_force_kill=self._do_force_kill,
+            on_cancel=self._on_dialog_cancel,
+        )
+
+    def _do_force_kill(self):
+        """Execute force kill after user confirms."""
+        if not self.selected_port:
+            return
+
+        from ..services.port_releaser import PortReleaser
+        from ..components.dialogs import ErrorDialog, SuccessDialog
+
+        pid = self.selected_port.get("pid", 0)
+        port_num = self.selected_port.get("port", "")
+        process_name = self.selected_port.get("process", "")
+
+        # Create releaser and use force_release method
+        releaser = PortReleaser()
+        success, message, cmd = releaser.force_release(pid)
+
+        # Send command to CLI panel
+        if self.on_command:
+            self.on_command(cmd)
+
+        if success:
+            # Post-release verification
+            verified = releaser.verify_release(pid)
+
+            if verified:
+                SuccessDialog(
+                    self.winfo_toplevel(),
+                    title="Force Kill Successful",
+                    message=f"Port {port_num} has been forcefully released.",
+                    details=f"Process '{process_name}' (PID: {pid}) was force killed.",
+                )
+            else:
+                # Show warning - command succeeded but verification failed
+                from ..components.dialogs import WarningDialog
+                WarningDialog(
+                    self.winfo_toplevel(),
+                    title="Force Kill Unverified",
+                    message=f"Force kill command executed, but process may still be running.",
+                    warning_details=f"Process '{process_name}' (PID: {pid}) may require system restart.",
+                )
+
+            # Refresh the list
+            self.refresh()
+            self.selected_port = None
+            self.release_btn.configure(state="disabled")
+            self.force_kill_btn.configure(state="disabled")
+        else:
+            # Show error
+            ErrorDialog(
+                self.winfo_toplevel(),
+                title="Force Kill Failed",
+                message=f"Failed to force kill port {port_num}.",
+                error_details=f"Error: {message}\n\nYou may need to run as Administrator.",
+            )
 
     def _on_search_change(self, *args):
         """Handle search text change."""
