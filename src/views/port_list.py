@@ -476,14 +476,61 @@ class PortListView(ctk.CTkFrame):
             self.selected_port = None
             self.release_btn.configure(state="disabled")
         else:
+            # Build detailed error message with context and suggestions
+            error_message = f"Failed to release port {port_num} ({process_name}, PID: {pid})."
+
+            # Build detailed explanation with commands tried and suggestions
+            details_parts = []
+
+            # Add the actual error
+            if message:
+                details_parts.append(f"Error: {message}")
+
+            # Add commands that were tried
+            if commands_tried:
+                details_parts.append(f"Commands tried: {len(commands_tried)}")
+
+            # Add suggestions based on the error message
+            suggestions = self._get_failure_suggestions(message, port_num, process_name)
+            if suggestions:
+                details_parts.append(f"Suggestion: {suggestions}")
+
+            error_details = "\n".join(details_parts)
+
             # Show error dialog
             ErrorDialog(
                 self.winfo_toplevel(),
                 title="Release Failed",
-                message=f"Failed to release port.",
-                error_details=message,
+                message=error_message,
+                error_details=error_details,
                 on_retry=self._do_release,
             )
+
+    def _get_failure_suggestions(self, error_message: str, port_num: int, process_name: str) -> str:
+        """Get suggestions for resolving release failures.
+
+        Args:
+            error_message: The error message from the release attempt
+            port_num: The port number that failed to release
+            process_name: The process name
+
+        Returns:
+            Suggestion string for the user
+        """
+        error_lower = error_message.lower() if error_message else ""
+
+        if "access" in error_lower or "permission" in error_lower or "denied" in error_lower:
+            return "Try running the application as Administrator."
+        elif "not found" in error_lower or "no such" in error_lower:
+            return "The process may have already terminated. Try refreshing the port list."
+        elif "timeout" in error_lower:
+            return "The process is not responding. Try force kill option."
+        elif "system" in error_lower or port_num < 1024:
+            return "This is a system-level port. Releasing it may require elevated privileges."
+        elif "protected" in error_lower:
+            return "This process is protected. It may be a critical system service."
+        else:
+            return "Try refreshing the list or running as Administrator."
 
     def _on_dialog_cancel(self):
         """Handle dialog cancel."""
