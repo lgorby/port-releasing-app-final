@@ -365,3 +365,44 @@ python test_platform_detection.py
 - Arrow indicators: Up triangle for ascending, Down triangle for descending
 - All changes committed to git
 
+
+## Session 8 - 2026-02-04
+
+### Features Completed:
+21. Feature #25: Protocol filter shows TCP only - PASSED
+    - Created test_feature_25_tcp_filter.py
+    - Verified TCP filter shows only TCP ports (193-231 TCP ports typical)
+    - Verified no UDP ports are shown when TCP selected
+    - Verified count label updates correctly
+    - All 5 test assertions passed
+
+22. Feature #24: Search by process name works - PASSED
+    - Created test_feature_24_search_process.py
+    - Verified process name search filters results (tested with 'claude.exe' - 52 ports)
+    - Verified case-insensitive matching (lowercase/uppercase both work)
+    - Verified partial match searching (e.g., 'svc' matches 'svchost.exe')
+    - All search tests passed
+
+23. Feature #26: Protocol filter shows UDP only - PASSED
+    - Created test_feature_26_udp_filter.py
+    - Verified UDP filter shows only UDP ports (23-24 UDP ports typical)
+    - Verified no TCP ports are shown when UDP selected
+    - Verified filter switching between All/TCP/UDP works correctly
+    - Verified data integrity after filtering
+
+### Current Status:
+- 30/59 features passing (50.8%)
+- Search and Filter features #24, #25, #26 all verified
+
+### Test Files Added:
+- test_feature_25_tcp_filter.py - TCP protocol filter verification
+- test_feature_24_search_process.py - Process name search verification
+- test_feature_26_udp_filter.py - UDP protocol filter verification
+
+### Technical Notes:
+- Port scanner detected 200-260 ports across tests
+- Protocol filter logic in _apply_filters() works correctly:
+  - Line 200-202: if protocol != 'All' and port.get('protocol').upper() != protocol
+- Search filter works with case-insensitive partial matching
+- All Tkinter cleanup warnings are harmless (after script errors)
+
