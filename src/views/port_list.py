@@ -73,6 +73,20 @@ class PortListView(ctk.CTkFrame):
         self.expanded_groups: set = set()  # Set of expanded process names
         self.group_frames: Dict[str, ctk.CTkFrame] = {}  # Process name -> group header frame
 
+        # Resizable search bar state
+        self.search_bar_width: int = 200  # Current width of search bar
+        self.min_search_bar_width: int = 120  # Minimum width
+        self.max_search_bar_width: int = 600  # Maximum width
+        self.is_resizing: bool = False  # Whether user is dragging the resize handle
+        self.resize_start_x: int = 0  # X coordinate when drag starts
+
+        # Resizable column state (matching dashboard pattern)
+        self.column_widths: Dict[int, int] = {}  # Col index -> width, will be initialized from minwidths
+        self.min_column_width: int = 40  # Minimum width for any column
+        self.resize_active: bool = False  # Whether user is dragging a column resize handle
+        self.resize_column: Optional[int] = None  # Index of column being resized
+        self.resize_start_x: int = 0  # X coordinate when column resize drag starts
+
         self._setup_ui()
         self.refresh()
 
@@ -81,76 +95,175 @@ class PortListView(ctk.CTkFrame):
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(2, weight=1)
 
-        # Search and filter frame
+        # Search and filter frame (two rows: primary and secondary filters)
         self.filter_frame = ctk.CTkFrame(self)
         self.filter_frame.grid(row=0, column=0, sticky="ew", padx=10, pady=10)
-        self.filter_frame.grid_columnconfigure(0, weight=1)
+
+        # ========== COLUMN CONFIG (Aligned grid system) ==========
+        # Row 0: [Search (span 3) | Protocol Label | Protocol DD | Interface Label | Interface DD | View Mode | Spacer (expand) | Count]
+        # Row 1: [Time Label | Time DD | Category Label | Category DD | Manage Button | Favorites Label | Favorites DD | Risk Label | Risk DD | Spacer (expand) | Expand/Collapse]
+        self.filter_frame.grid_columnconfigure(0, weight=0)   # Search container / Time label
+        self.filter_frame.grid_columnconfigure(1, weight=0)   # Search container / Time dropdown
+        self.filter_frame.grid_columnconfigure(2, weight=0)   # Search container / Category label
+        self.filter_frame.grid_columnconfigure(3, weight=0)   # Protocol label / Category dropdown
+        self.filter_frame.grid_columnconfigure(4, weight=0)   # Protocol dropdown / Manage button
+        self.filter_frame.grid_columnconfigure(5, weight=0)   # Interface label / Favorites label
+        self.filter_frame.grid_columnconfigure(6, weight=0)   # Interface dropdown / Favorites dropdown
+        self.filter_frame.grid_columnconfigure(7, weight=0)   # View mode toggle / Risk label
+        self.filter_frame.grid_columnconfigure(8, weight=0)   # Risk dropdown
+        self.filter_frame.grid_columnconfigure(9, weight=1)   # Spacer (expands)
+        self.filter_frame.grid_columnconfigure(10, weight=0)  # Count label / Expand/Collapse button
+
+        # ========== ROW 0: SEARCH + PRIMARY FILTERS + VIEW MODE ==========
+
+        # Search entry container frame for resizing (Row 0, Columns 0-2 span)
+        self.search_container = ctk.CTkFrame(self.filter_frame, fg_color="transparent")
+        self.search_container.grid(row=0, column=0, columnspan=3, padx=5, pady=5, sticky="w")
+        self.search_container.grid_columnconfigure(0, weight=0)  # Search entry doesn't expand
+        self.search_container.grid_columnconfigure(1, weight=0)  # Handle doesn't expand
 
         # Search entry
         self.search_var = ctk.StringVar()
         self.search_var.trace_add("write", self._on_search_change)
         self.search_entry = ctk.CTkEntry(
-            self.filter_frame,
+            self.search_container,
             placeholder_text="Search by port or process name...",
             textvariable=self.search_var,
-            width=300,
+            width=self.search_bar_width,
         )
-        self.search_entry.grid(row=0, column=0, padx=5, pady=5, sticky="w")
+        self.search_entry.grid(row=0, column=0, padx=(0, 2), pady=0, sticky="w")
+
+        # Resize handle for search bar
+        self.search_resize_handle = ctk.CTkLabel(
+            self.search_container,
+            text="⋮⋮",
+            width=12,
+            text_color="#888888",
+        )
+        self.search_resize_handle.grid(row=0, column=1, padx=0, pady=0, sticky="w")
+
+        # Bind mouse events for resizing
+        self.search_resize_handle.bind("<Button-1>", self._on_resize_start)
+        self.search_resize_handle.bind("<B1-Motion>", self._on_resize_motion)
+        self.search_resize_handle.bind("<ButtonRelease-1>", self._on_resize_end)
+        self.search_resize_handle.bind("<Enter>", self._on_resize_enter)
+        self.search_resize_handle.bind("<Leave>", self._on_resize_leave)
 
         # Protocol filter
+        protocol_label = ctk.CTkLabel(
+            self.filter_frame,
+            text="Protocol:",
+            font=ctk.CTkFont(size=10),
+        )
+        protocol_label.grid(row=0, column=3, padx=(5, 2), pady=5, sticky="e")
+
         self.protocol_var = ctk.StringVar(value="All")
         self.protocol_menu = ctk.CTkOptionMenu(
             self.filter_frame,
             values=["All", "TCP", "UDP"],
             variable=self.protocol_var,
             command=self._on_filter_change,
+            width=80,
         )
-        self.protocol_menu.grid(row=0, column=1, padx=5, pady=5)
+        self.protocol_menu.grid(row=0, column=4, padx=(0, 5), pady=5, sticky="w")
 
         # Network interface filter
+        interface_label = ctk.CTkLabel(
+            self.filter_frame,
+            text="Interface:",
+            font=ctk.CTkFont(size=10),
+        )
+        interface_label.grid(row=0, column=5, padx=(5, 2), pady=5, sticky="e")
+
         self.interface_var = ctk.StringVar(value="All")
         self.interface_menu = ctk.CTkOptionMenu(
             self.filter_frame,
             values=["All", "Localhost", "External"],
             variable=self.interface_var,
             command=self._on_filter_change,
-            width=140,
+            width=120,
         )
-        self.interface_menu.grid(row=0, column=2, padx=5, pady=5)
+        self.interface_menu.grid(row=0, column=6, padx=(0, 5), pady=5)
+
+        # View mode toggle (Flat / Grouped) - in Row 0, Column 7
+        self.view_mode_var = ctk.StringVar(value="Flat")
+        self.view_mode_menu = ctk.CTkOptionMenu(
+            self.filter_frame,
+            values=["Flat", "Grouped"],
+            variable=self.view_mode_var,
+            command=self._on_view_mode_change,
+            width=85,
+        )
+        self.view_mode_menu.grid(row=0, column=7, padx=5, pady=5)
+
+        # Spacer - Row 0, Column 8 (expands to fill space)
+        spacer_row0 = ctk.CTkFrame(self.filter_frame, fg_color="transparent", height=1)
+        spacer_row0.grid(row=0, column=8, sticky="nsew")
+
+        # Result count - in Row 0, Column 9
+        self.count_label = ctk.CTkLabel(
+            self.filter_frame,
+            text="0 ports found",
+            font=ctk.CTkFont(size=12),
+        )
+        self.count_label.grid(row=0, column=9, padx=10, pady=5, sticky="e")
+
+        # ========== ROW 1: SECONDARY FILTERS (Time, Category, Manage, Favorites) - ALIGNED WITH ROW 0 GRID ==========
 
         # Time-based filter
+        time_label = ctk.CTkLabel(
+            self.filter_frame,
+            text="Time:",
+            font=ctk.CTkFont(size=10),
+        )
+        time_label.grid(row=1, column=0, padx=(5, 2), pady=5, sticky="e")
+
         self.time_filter_var = ctk.StringVar(value="All time")
         self.time_filter_menu = ctk.CTkOptionMenu(
             self.filter_frame,
             values=["All time", "Last 5 minutes", "Last 15 minutes", "Last hour", "Last 24 hours"],
             variable=self.time_filter_var,
             command=self._on_filter_change,
-            width=130,
+            width=120,
         )
-        self.time_filter_menu.grid(row=0, column=3, padx=5, pady=5)
+        self.time_filter_menu.grid(row=1, column=1, padx=(0, 5), pady=5)
 
         # Custom category filter
+        category_label = ctk.CTkLabel(
+            self.filter_frame,
+            text="Category:",
+            font=ctk.CTkFont(size=10),
+        )
+        category_label.grid(row=1, column=2, padx=(5, 2), pady=5, sticky="e")
+
         self.category_var = ctk.StringVar(value="All Categories")
         self.category_menu = ctk.CTkOptionMenu(
             self.filter_frame,
             values=self._get_category_options(),
             variable=self.category_var,
             command=self._on_filter_change,
-            width=140,
+            width=130,
         )
-        self.category_menu.grid(row=0, column=4, padx=5, pady=5)
+        self.category_menu.grid(row=1, column=3, padx=(0, 5), pady=5)
 
         # Manage categories button
         self.manage_categories_btn = ctk.CTkButton(
             self.filter_frame,
             text="⚙",
             command=self._on_manage_categories,
-            width=30,
+            width=35,
             height=28,
         )
-        self.manage_categories_btn.grid(row=0, column=5, padx=(0, 5), pady=5)
+        self.manage_categories_btn.grid(row=1, column=4, padx=(0, 5), pady=5)
 
         # Favorites filter
+        favorites_label = ctk.CTkLabel(
+            self.filter_frame,
+            text="Favorites:",
+            font=ctk.CTkFont(size=10),
+        )
+        favorites_label.grid(row=1, column=5, padx=(5, 2), pady=5, sticky="e")
+
         self.favorites_filter_var = ctk.StringVar(value="All Ports")
         self.favorites_filter_menu = ctk.CTkOptionMenu(
             self.filter_frame,
@@ -159,46 +272,39 @@ class PortListView(ctk.CTkFrame):
             command=self._on_filter_change,
             width=120,
         )
-        self.favorites_filter_menu.grid(row=0, column=6, padx=5, pady=5)
+        self.favorites_filter_menu.grid(row=1, column=6, padx=(0, 5), pady=5)
 
-        # Clear filters button
-        self.clear_btn = ctk.CTkButton(
+        # Risk level filter
+        risk_label = ctk.CTkLabel(
             self.filter_frame,
-            text="Clear Filters",
-            command=self._clear_filters,
+            text="Risk:",
+            font=ctk.CTkFont(size=10),
+        )
+        risk_label.grid(row=1, column=7, padx=(5, 2), pady=5, sticky="e")
+
+        self.risk_level_var = ctk.StringVar(value="All Risks")
+        self.risk_level_menu = ctk.CTkOptionMenu(
+            self.filter_frame,
+            values=["All Risks", "Safe", "Caution", "Critical"],
+            variable=self.risk_level_var,
+            command=self._on_filter_change,
             width=100,
         )
-        self.clear_btn.grid(row=0, column=7, padx=5, pady=5)
+        self.risk_level_menu.grid(row=1, column=8, padx=(0, 5), pady=5)
 
-        # View mode toggle (Flat / Grouped)
-        self.view_mode_var = ctk.StringVar(value="Flat")
-        self.view_mode_menu = ctk.CTkOptionMenu(
-            self.filter_frame,
-            values=["Flat", "Grouped"],
-            variable=self.view_mode_var,
-            command=self._on_view_mode_change,
-            width=90,
-        )
-        self.view_mode_menu.grid(row=0, column=8, padx=5, pady=5)
-
-        # Expand/Collapse All button (only visible in grouped mode)
+        # Expand/Collapse All button - under View Mode toggle (Row 1, Column 10, only visible in grouped mode)
         self.expand_collapse_btn = ctk.CTkButton(
             self.filter_frame,
             text="Expand All",
             command=self._toggle_expand_all,
             width=90,
         )
-        # Initially hidden, shown only in grouped mode
-        self.expand_collapse_btn.grid(row=0, column=9, padx=5, pady=5)
-        self.expand_collapse_btn.grid_remove()
+        self.expand_collapse_btn.grid(row=1, column=10, padx=5, pady=5, sticky="w")
+        self.expand_collapse_btn.grid_remove()  # Initially hidden, shown only in grouped mode
 
-        # Result count
-        self.count_label = ctk.CTkLabel(
-            self.filter_frame,
-            text="0 ports found",
-            font=ctk.CTkFont(size=12),
-        )
-        self.count_label.grid(row=0, column=10, padx=10, pady=5)
+        # Spacer - Row 1, Column 9 (expands to fill space)
+        spacer_row1 = ctk.CTkFrame(self.filter_frame, fg_color="transparent", height=1)
+        spacer_row1.grid(row=1, column=9, sticky="nsew")
 
         # Table headers
         self.headers_frame = ctk.CTkFrame(self)
@@ -257,7 +363,7 @@ class PortListView(ctk.CTkFrame):
         self.winfo_toplevel().bind("<Control-Shift-P>", self._on_select_process)
 
     def _create_headers(self):
-        """Create table column headers with click sorting."""
+        """Create table column headers with click sorting and resizable columns using DRY pattern."""
         # Clear existing headers
         for widget in self.headers_frame.winfo_children():
             widget.destroy()
@@ -276,6 +382,10 @@ class PortListView(ctk.CTkFrame):
             weights = config["weights"]
             minwidths = config["minwidths"]
 
+        # Initialize column widths if not already done
+        if not self.column_widths:
+            self.column_widths = {i: width for i, width in enumerate(minwidths)}
+
         # Map header names to port dict keys
         self.header_to_key = {
             "Port": "port",
@@ -287,33 +397,55 @@ class PortListView(ctk.CTkFrame):
         }
 
         for i, (header, weight, minwidth) in enumerate(zip(headers, weights, minwidths)):
-            self.headers_frame.grid_columnconfigure(i, weight=weight, minsize=minwidth)
+            # Get the dynamic width for this column
+            col_width = self.column_widths.get(i, minwidth)
+
+            self.headers_frame.grid_columnconfigure(i, weight=0, minsize=col_width)
 
             # Skip empty headers (used for indent column in grouped view)
             if not header:
                 label = ctk.CTkLabel(
                     self.headers_frame,
                     text="",
-                    width=minwidth,
+                    width=col_width,
                 )
                 label.grid(row=0, column=i, padx=5, pady=5, sticky="ew")
-                continue
+            else:
+                # Normal header with text
+                label = ctk.CTkLabel(
+                    self.headers_frame,
+                    text=header,
+                    font=ctk.CTkFont(weight="bold"),
+                    cursor="hand2",
+                    width=col_width,
+                    anchor="w",
+                )
+                label.grid(row=0, column=i, padx=5, pady=5, sticky="ew")
 
-            label = ctk.CTkLabel(
-                self.headers_frame,
-                text=header,
-                font=ctk.CTkFont(weight="bold"),
-                cursor="hand2",  # Change cursor on hover
-                width=minwidth,
-                anchor="w",
-            )
-            label.grid(row=0, column=i, padx=5, pady=5, sticky="ew")
+                # Store reference to label for updating sort indicator
+                self.header_labels[header] = label
 
-            # Store reference to label for updating sort indicator
-            self.header_labels[header] = label
+                # Bind click event for sorting
+                label.bind("<Button-1>", lambda e, col=header: self._on_header_click(col))
 
-            # Bind click event for sorting
-            label.bind("<Button-1>", lambda e, col=header: self._on_header_click(col))
+            # Add resize handle on right edge (except after last column) - using DRY pattern from dashboard
+            if i < len(headers) - 1:
+                resize_handle = ctk.CTkFrame(
+                    self.headers_frame,
+                    width=3,
+                    height=20,
+                    fg_color="#666666",
+                    corner_radius=0,
+                )
+                resize_handle.grid(row=0, column=i, sticky="e", padx=0, pady=0)
+                resize_handle.grid_propagate(False)
+
+                # Bind mouse events for column resizing (same pattern as dashboard)
+                resize_handle.bind("<Enter>", lambda e, c=i: self._on_resize_enter(e, c))
+                resize_handle.bind("<Leave>", lambda e, c=i: self._on_resize_leave(e, c))
+                resize_handle.bind("<Button-1>", lambda e, c=i: self._on_divider_press(e, c))
+                resize_handle.bind("<B1-Motion>", lambda e, c=i: self._on_divider_drag(e, c))
+                resize_handle.bind("<ButtonRelease-1>", lambda e, c=i: self._on_divider_release(e, c))
 
         # Restore sort indicators if any
         self._update_header_indicators()
@@ -351,6 +483,45 @@ class PortListView(ctk.CTkFrame):
                 else:
                     # No arrow for unsorted columns
                     label.configure(text=header)
+
+    def _on_resize_enter(self, event, column):
+        """Change cursor when hovering over resize handle - DRY pattern from dashboard."""
+        event.widget.configure(cursor="sb_h_double_arrow")
+
+    def _on_resize_leave(self, event, column):
+        """Reset cursor when leaving resize handle - DRY pattern from dashboard."""
+        event.widget.configure(cursor="")
+
+    def _on_divider_press(self, event, column):
+        """Start column resize operation - DRY pattern from dashboard."""
+        self.resize_active = True
+        self.resize_column = column
+        self.resize_start_x = event.x_root
+
+    def _on_divider_drag(self, event, column):
+        """Handle column resize dragging - DRY pattern from dashboard."""
+        if not self.resize_active:
+            return
+
+        # Calculate the change in position
+        delta = event.x_root - self.resize_start_x
+
+        # Update the width of the current column
+        if delta != 0:
+            self.column_widths[column] = max(self.min_column_width, self.column_widths[column] + delta)
+            self.resize_start_x = event.x_root
+
+            # Apply the new width to the grid columns
+            self.headers_frame.grid_columnconfigure(column, minsize=self.column_widths[column])
+
+            # Update all row frames to match
+            for row_frame in self.row_frames.values():
+                row_frame.grid_columnconfigure(column, minsize=self.column_widths[column])
+
+    def _on_divider_release(self, event, column):
+        """Finish column resize operation - DRY pattern from dashboard."""
+        self.resize_active = False
+        self.resize_column = None
 
     def _sort_ports(self):
         """Sort the filtered_ports based on current sort settings.
@@ -480,6 +651,7 @@ class PortListView(ctk.CTkFrame):
         time_filter = self.time_filter_var.get()
         category_filter = self.category_var.get()
         favorites_filter = self.favorites_filter_var.get()
+        risk_filter = self.risk_level_var.get()
 
         # Get favorite port numbers for filtering
         favorite_ports = set()
@@ -547,6 +719,18 @@ class PortListView(ctk.CTkFrame):
             # Custom category filter
             if selected_category is not None:
                 if not selected_category.matches(port):
+                    continue
+
+            # Risk level filter
+            if risk_filter != "All Risks":
+                try:
+                    port_risk = self.classifier.classify(port)
+                    if port_risk:
+                        port_risk = port_risk.capitalize()
+                        if port_risk != risk_filter:
+                            continue
+                except Exception:
+                    # If classification fails, skip this port
                     continue
 
             # Search filter (searches port number, process name, and process path)
@@ -824,10 +1008,15 @@ class PortListView(ctk.CTkFrame):
         row_frame = ctk.CTkFrame(self.list_frame)
         row_frame.grid(row=row_index, column=0, sticky="ew", pady=1, padx=(20, 0))  # Indent 20px
 
-        # Configure columns for grouped view
+        # Configure columns for grouped view using dynamic widths
         config = self.GROUPED_COLUMN_CONFIG
-        for col_idx, (weight, minwidth) in enumerate(zip(config["weights"], config["minwidths"])):
-            row_frame.grid_columnconfigure(col_idx, weight=weight, minsize=minwidth)
+        default_minwidths = config["minwidths"]
+        # Use dynamic column widths if available, otherwise use default minwidths
+        minwidths = [self.column_widths.get(i, default_minwidths[i]) for i in range(len(default_minwidths))]
+
+        for col_idx, (weight, minwidth) in enumerate(zip(config["weights"], default_minwidths)):
+            col_width = self.column_widths.get(col_idx, minwidth)
+            row_frame.grid_columnconfigure(col_idx, weight=0, minsize=col_width)
 
         self.row_frames[port_index] = row_frame
 
@@ -838,13 +1027,13 @@ class PortListView(ctk.CTkFrame):
         row_frame.bind("<Button-3>", right_click_handler)
 
         # Indent placeholder (empty first column)
-        indent_label = ctk.CTkLabel(row_frame, text="", width=config["minwidths"][0])
+        indent_label = ctk.CTkLabel(row_frame, text="", width=minwidths[0])
         indent_label.grid(row=0, column=0, padx=2, pady=5)
         indent_label.bind("<Button-1>", click_handler)
 
         # Port number
         port_num = port.get("port", "")
-        port_label = ctk.CTkLabel(row_frame, text=str(port_num), width=config["minwidths"][1], anchor="w")
+        port_label = ctk.CTkLabel(row_frame, text=str(port_num), width=minwidths[1], anchor="w")
         port_label.grid(row=0, column=1, padx=5, pady=5, sticky="ew")
         port_label.bind("<Button-1>", click_handler)
         port_label.bind("<Button-3>", right_click_handler)
@@ -854,13 +1043,13 @@ class PortListView(ctk.CTkFrame):
             Tooltip(port_label, f"Port {port_num}: {port_description}")
 
         # Protocol
-        protocol_label = ctk.CTkLabel(row_frame, text=port.get("protocol", ""), width=config["minwidths"][2], anchor="w")
+        protocol_label = ctk.CTkLabel(row_frame, text=port.get("protocol", ""), width=minwidths[2], anchor="w")
         protocol_label.grid(row=0, column=2, padx=5, pady=5, sticky="ew")
         protocol_label.bind("<Button-1>", click_handler)
         protocol_label.bind("<Button-3>", right_click_handler)
 
         # PID
-        pid_label = ctk.CTkLabel(row_frame, text=str(port.get("pid", "")), width=config["minwidths"][3], anchor="w")
+        pid_label = ctk.CTkLabel(row_frame, text=str(port.get("pid", "")), width=minwidths[3], anchor="w")
         pid_label.grid(row=0, column=3, padx=5, pady=5, sticky="ew")
         pid_label.bind("<Button-1>", click_handler)
         pid_label.bind("<Button-3>", right_click_handler)
@@ -875,7 +1064,7 @@ class PortListView(ctk.CTkFrame):
         conn_label = ctk.CTkLabel(
             row_frame,
             text=conn_text,
-            width=config["minwidths"][4],
+            width=minwidths[4],
             anchor="w",
             cursor="hand2" if connection_count > 0 else "",
             text_color=("#2196F3", "#64B5F6") if connection_count > 1 else None,
@@ -885,6 +1074,10 @@ class PortListView(ctk.CTkFrame):
         conn_label.bind("<Button-3>", right_click_handler)
 
         # Status indicator
+        # Build status text and determine color priority
+        risk_text = risk.capitalize()
+        status_parts = []
+
         if has_vulnerabilities:
             severity = vulnerability_info.get("highest_severity", "unknown")
             cve_id = vulnerability_info.get("most_severe", {}).get("cve_id", "CVE")
@@ -892,22 +1085,25 @@ class PortListView(ctk.CTkFrame):
             status_color = colors.get("vulnerable", "#B71C1C")
         elif has_conflict or has_socket_issue:
             if has_conflict:
-                status_text = "! Conflict"
+                status_parts.append("! Conflict")
             else:
-                status_text = "~ TIME_WAIT"
+                status_parts.append("~ TIME_WAIT")
+            # Show risk level along with the issue
+            status_parts.append(f"[{risk_text}]")
+            status_text = " ".join(status_parts)
             status_color = colors.get("conflict", "#E91E63")
         elif is_suspicious:
-            status_text = "⚠ Suspicious"
+            status_text = f"⚠ Suspicious [{risk_text}]"
             status_color = colors.get("suspicious", "#9C27B0")
         else:
-            status_text = risk.capitalize()
+            status_text = risk_text
             status_color = colors.get(risk, "#FFFFFF")
 
         status_label = ctk.CTkLabel(
             row_frame,
             text=status_text,
             text_color=status_color,
-            width=config["minwidths"][5],
+            width=minwidths[5],
             anchor="w",
             cursor="hand2" if has_vulnerabilities else "",
         )
@@ -963,14 +1159,18 @@ class PortListView(ctk.CTkFrame):
 
         # Get column configuration for consistent alignment with headers
         weights = self.COLUMN_CONFIG["weights"]
-        minwidths = self.COLUMN_CONFIG["minwidths"]
+        default_minwidths = self.COLUMN_CONFIG["minwidths"]
+        # Use dynamic column widths if available, otherwise use default minwidths
+        minwidths = [self.column_widths.get(i, default_minwidths[i]) for i in range(len(default_minwidths))]
 
         row_frame = ctk.CTkFrame(self.list_frame)
         row_frame.grid(row=index, column=0, sticky="ew", pady=2)
 
-        # Apply same column configuration as headers for alignment
+        # Apply same column configuration as headers for alignment using dynamic widths
         for col_idx, (weight, minwidth) in enumerate(zip(weights, minwidths)):
-            row_frame.grid_columnconfigure(col_idx, weight=weight, minsize=minwidth)
+            # Use dynamic column width if available, otherwise use minwidth
+            col_width = self.column_widths.get(col_idx, minwidth)
+            row_frame.grid_columnconfigure(col_idx, weight=0, minsize=col_width)
 
         # Store reference to row frame for selection highlighting
         self.row_frames[index] = row_frame
@@ -1089,13 +1289,15 @@ class PortListView(ctk.CTkFrame):
             status_color = colors.get("vulnerable", "#B71C1C")
         elif has_conflict or has_socket_issue:
             conflict_info = self.classifier.get_conflict_info(port)
+            risk_text = risk.capitalize()
             if has_conflict:
-                status_text = "! Conflict"
+                status_text = f"! Conflict [{risk_text}]"
             else:
-                status_text = "~ TIME_WAIT"
+                status_text = f"~ TIME_WAIT [{risk_text}]"
             status_color = colors.get("conflict", "#E91E63")
         elif is_suspicious:
-            status_text = "⚠ Suspicious"
+            risk_text = risk.capitalize()
+            status_text = f"⚠ Suspicious [{risk_text}]"
             status_color = colors.get("suspicious", "#9C27B0")
         else:
             status_text = risk.capitalize()
@@ -1991,6 +2193,56 @@ class PortListView(ctk.CTkFrame):
         self.favorites_filter_var.set("All Ports")
         self._apply_filters()
 
+    def _on_resize_enter(self, event):
+        """Handle mouse entering resize handle."""
+        self.search_resize_handle.configure(text_color="#CCCCCC")
+        # Change cursor to resize cursor
+        try:
+            self.search_resize_handle.configure(cursor="sb_h_double_arrow")
+        except:
+            pass
+
+    def _on_resize_leave(self, event):
+        """Handle mouse leaving resize handle."""
+        if not self.is_resizing:
+            self.search_resize_handle.configure(text_color="#888888")
+            try:
+                self.search_resize_handle.configure(cursor="arrow")
+            except:
+                pass
+
+    def _on_resize_start(self, event):
+        """Handle start of resize drag."""
+        self.is_resizing = True
+        self.resize_start_x = event.x_root
+        self.search_resize_handle.configure(text_color="#FFFFFF")
+
+    def _on_resize_motion(self, event):
+        """Handle resize drag motion."""
+        if not self.is_resizing:
+            return
+
+        # Calculate the change in width
+        delta = event.x_root - self.resize_start_x
+        new_width = self.search_bar_width + delta
+
+        # Constrain width to min/max bounds
+        if new_width < self.min_search_bar_width:
+            new_width = self.min_search_bar_width
+        elif new_width > self.max_search_bar_width:
+            new_width = self.max_search_bar_width
+
+        # Update the search bar width
+        if new_width != self.search_bar_width:
+            self.search_bar_width = new_width
+            self.search_entry.configure(width=new_width)
+            self.resize_start_x = event.x_root
+
+    def _on_resize_end(self, event):
+        """Handle end of resize drag."""
+        self.is_resizing = False
+        self.search_resize_handle.configure(text_color="#888888")
+
     def _copy_to_clipboard(self, text: str):
         """Copy text to clipboard.
 
@@ -2036,6 +2288,21 @@ class PortListView(ctk.CTkFrame):
             else:
                 cmd = f'netstat -tlnp | grep "{process_name}"'
             self.on_command(cmd)
+
+    def _filter_by_risk_level(self, risk_level: str):
+        """Filter the port list to show only ports for a specific risk level.
+
+        Args:
+            risk_level: Risk level to filter by ("safe", "caution", "critical")
+        """
+        # Capitalize the risk level for the menu value
+        risk_level_display = risk_level.capitalize()
+        self.risk_level_var.set(risk_level_display)
+        self._apply_filters()
+
+        # Send filter command to CLI panel
+        if self.on_command:
+            self.on_command(f"# Filtered by risk level: {risk_level_display}")
 
     def _show_process_details(self, port: Dict[str, Any]):
         """Show detailed information about a process.
@@ -2145,7 +2412,7 @@ class PortListView(ctk.CTkFrame):
 
         CategoryManagementDialog(
             self.winfo_toplevel(),
-            custom_categories=self.custom_categories,
+            categories_service=self.custom_categories,
             on_categories_changed=self._on_categories_changed,
         )
 
