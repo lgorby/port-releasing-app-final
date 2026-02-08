@@ -272,6 +272,47 @@ class SecurityScore:
 
         return "\n".join(lines)
 
+    def estimate_improvement(self, alert_type: str) -> int:
+        """Estimate score improvement if one item of the given type is resolved.
+
+        Args:
+            alert_type: One of "suspicious", "critical", "caution", "anomaly", "conflict"
+
+        Returns:
+            Estimated points improvement (0 if no improvement possible)
+        """
+        bd = self._last_breakdown
+        if not bd:
+            return 0
+
+        type_map = {
+            "suspicious": (self.SUSPICIOUS_PORT_PENALTY, bd.suspicious_ports_deduction,
+                           bd.suspicious_count, 60),
+            "critical": (self.CRITICAL_PORT_PENALTY, bd.critical_ports_deduction,
+                         bd.critical_count, 20),
+            "caution": (self.CAUTION_PORT_PENALTY, bd.caution_ports_deduction,
+                        bd.caution_count, 10),
+            "anomaly": (self.ANOMALY_PENALTY, bd.anomaly_deduction,
+                        bd.anomaly_count, 25),
+            "conflict": (self.CONFLICT_PENALTY, bd.conflict_deduction,
+                         bd.conflict_count, 15),
+        }
+
+        if alert_type not in type_map:
+            return 0
+
+        penalty_per_item, current_deduction, current_count, cap = type_map[alert_type]
+
+        if current_count <= 0 or current_deduction <= 0:
+            return 0
+
+        new_count = max(0, current_count - 1)
+        new_deduction = min(new_count * penalty_per_item, cap)
+        improvement = current_deduction - new_deduction
+
+        max_possible = 100 - bd.total_score
+        return min(improvement, max_possible)
+
     @staticmethod
     def get_grade_descriptions() -> Dict[str, str]:
         """Get descriptions for each grade level."""

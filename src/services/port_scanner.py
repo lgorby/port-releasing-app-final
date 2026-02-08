@@ -23,9 +23,13 @@ class PortScanner:
     # Class-level cache for first-seen times (shared across instances)
     _first_seen_times: Dict[Tuple[int, str, int], float] = {}
 
-    def __init__(self):
-        """Initialize the port scanner."""
-        pass
+    def __init__(self, win_service_resolver=None):
+        """Initialize the port scanner.
+
+        Args:
+            win_service_resolver: Optional WinServiceResolver for resolving Windows service names
+        """
+        self.win_service_resolver = win_service_resolver
 
     def scan(self, raise_errors: bool = False) -> List[Dict[str, Any]]:
         """
@@ -47,6 +51,10 @@ class PortScanner:
         """
         ports = []
         self.last_error = None
+
+        # Build service name mapping once per scan
+        if self.win_service_resolver:
+            self.win_service_resolver.build_pid_service_map()
 
         try:
             # Get all network connections
@@ -80,6 +88,8 @@ class PortScanner:
                     "ip": conn.laddr.ip,  # Just the IP for filtering
                     "first_seen": first_seen,  # Timestamp when first detected
                     "first_seen_datetime": datetime.fromtimestamp(first_seen),  # Human-readable
+                    "process_create_time": self._get_process_create_time(pid),  # When process started
+                    "service_names": self.win_service_resolver.get_services_for_pid(pid) if self.win_service_resolver else [],
                 }
 
                 # Add remote address if available
@@ -206,6 +216,24 @@ class PortScanner:
             return "UDP"
         else:
             return "OTHER"
+
+    def _get_process_create_time(self, pid: int) -> float:
+        """Get process creation time from PID.
+
+        Args:
+            pid: Process ID
+
+        Returns:
+            Unix timestamp of process creation, or 0.0 if unavailable
+        """
+        if not pid:
+            return 0.0
+
+        try:
+            process = psutil.Process(pid)
+            return process.create_time()
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            return 0.0
 
     def _get_process_name(self, pid: int) -> str:
         """Get process name from PID."""

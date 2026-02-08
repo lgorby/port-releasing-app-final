@@ -1,0 +1,27 @@
+{
+  "favorites": [],
+  "categories": [
+    {
+      "category_type": "risk_level",
+      "category_id": "safe",
+      "name": "Safe",
+      "is_default": true,
+      "added_at": "2026-02-05T10:27:54.641277"
+    },
+    {
+      "category_type": "risk_level",
+      "category_id": "caution",
+      "name": "Caution",
+      "is_default": true,
+      "added_at": "2026-02-05T10:27:54.641289"
+    },
+    {
+      "category_type": "risk_level",
+      "category_id": "critical",
+      "name": "Critical",
+      "is_default": true,
+      "added_at": "2026-02-05T10:27:54.641294"
+    }
+  ],
+  "updated_at": "2026-02-08T08:55:11.328185"
+}

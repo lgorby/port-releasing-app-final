@@ -3,6 +3,7 @@ Dialog Components - Confirmation and warning dialogs.
 """
 
 import customtkinter as ctk
+from tkinter import Menu
 from typing import Callable, Optional
 
 
@@ -132,6 +133,20 @@ class ResizableDivider(ctk.CTkFrame):
             self.on_resize(width)
 
 
+def _center_dialog(dialog, parent):
+    """Center a dialog on the parent window."""
+    dialog.update_idletasks()
+    parent_x = parent.winfo_rootx()
+    parent_y = parent.winfo_rooty()
+    parent_width = parent.winfo_width()
+    parent_height = parent.winfo_height()
+    dialog_width = dialog.winfo_width()
+    dialog_height = dialog.winfo_height()
+    x = parent_x + (parent_width - dialog_width) // 2
+    y = parent_y + (parent_height - dialog_height) // 2
+    dialog.geometry(f"+{x}+{y}")
+
+
 class Tooltip:
     """Simple tooltip widget for CustomTkinter."""
 
@@ -232,6 +247,7 @@ class ConfirmationDialog(ctk.CTkToplevel):
         self.grab_set()
 
         self._setup_ui(message, process_name)
+        _center_dialog(self, parent)
 
     def _setup_ui(self, message: str, process_name: str):
         """Set up the dialog UI."""
@@ -284,15 +300,15 @@ class ConfirmationDialog(ctk.CTkToplevel):
 
     def _on_confirm(self):
         """Handle confirm button click."""
+        self.destroy()
         if self.on_confirm:
             self.on_confirm()
-        self.destroy()
 
     def _on_cancel(self):
         """Handle cancel button click."""
+        self.destroy()
         if self.on_cancel:
             self.on_cancel()
-        self.destroy()
 
 
 class WarningDialog(ctk.CTkToplevel):
@@ -323,6 +339,7 @@ class WarningDialog(ctk.CTkToplevel):
         self.grab_set()
 
         self._setup_ui(message, warning_details)
+        _center_dialog(self, parent)
 
     def _setup_ui(self, message: str, warning_details: str):
         """Set up the dialog UI."""
@@ -386,15 +403,15 @@ class WarningDialog(ctk.CTkToplevel):
 
     def _on_proceed(self):
         """Handle proceed button click."""
+        self.destroy()
         if self.on_proceed:
             self.on_proceed()
-        self.destroy()
 
     def _on_cancel(self):
         """Handle cancel button click."""
+        self.destroy()
         if self.on_cancel:
             self.on_cancel()
-        self.destroy()
 
 
 class ErrorDialog(ctk.CTkToplevel):
@@ -425,6 +442,7 @@ class ErrorDialog(ctk.CTkToplevel):
         self.grab_set()
 
         self._setup_ui(message, error_details)
+        _center_dialog(self, parent)
 
     def _setup_ui(self, message: str, error_details: str):
         """Set up the dialog UI."""
@@ -489,15 +507,15 @@ class ErrorDialog(ctk.CTkToplevel):
 
     def _on_retry(self):
         """Handle retry button click."""
+        self.destroy()
         if self.on_retry:
             self.on_retry()
-        self.destroy()
 
     def _on_close(self):
         """Handle close button click."""
+        self.destroy()
         if self.on_close:
             self.on_close()
-        self.destroy()
 
 
 class SuccessDialog(ctk.CTkToplevel):
@@ -529,7 +547,7 @@ class SuccessDialog(ctk.CTkToplevel):
         self.auto_close_ms = auto_close_ms
 
         self.title(title)
-        self.geometry("400x180")
+        self.geometry("550x280")
         self.resizable(False, False)
 
         # Center the dialog
@@ -537,6 +555,7 @@ class SuccessDialog(ctk.CTkToplevel):
         self.grab_set()
 
         self._setup_ui(message, details)
+        _center_dialog(self, parent)
 
         # Schedule auto-close if specified
         if self.auto_close_ms:
@@ -566,7 +585,7 @@ class SuccessDialog(ctk.CTkToplevel):
             msg_frame,
             text=message,
             font=ctk.CTkFont(size=14),
-            wraplength=350,
+            wraplength=450,
         )
         msg_label.grid(row=1, column=0, pady=5)
 
@@ -576,7 +595,7 @@ class SuccessDialog(ctk.CTkToplevel):
                 text=details,
                 font=ctk.CTkFont(size=11),
                 text_color="#888888",
-                wraplength=350,
+                wraplength=450,
             )
             details_label.grid(row=2, column=0, pady=5)
 
@@ -596,9 +615,9 @@ class SuccessDialog(ctk.CTkToplevel):
 
     def _on_close(self):
         """Handle close/OK button click."""
+        self.destroy()
         if self.on_close:
             self.on_close()
-        self.destroy()
 
 
 class ProgressDialog(ctk.CTkToplevel):
@@ -642,6 +661,7 @@ class ProgressDialog(ctk.CTkToplevel):
         self._base_message = message
 
         self._setup_ui(message)
+        _center_dialog(self, parent)
         self._start_animation()
 
     def _setup_ui(self, message: str):
@@ -762,7 +782,7 @@ class ForceKillWarningDialog(ctk.CTkToplevel):
         self.risk_level = risk_level
 
         self.title("⚠ Force Kill Warning")
-        self.geometry("500x350")
+        self.geometry("500x520")
         self.resizable(False, False)
 
         # Center the dialog
@@ -770,6 +790,7 @@ class ForceKillWarningDialog(ctk.CTkToplevel):
         self.grab_set()
 
         self._setup_ui()
+        _center_dialog(self, parent)
 
     def _setup_ui(self):
         """Set up the dialog UI with prominent warning."""
@@ -906,15 +927,15 @@ class ForceKillWarningDialog(ctk.CTkToplevel):
 
     def _on_force_kill(self):
         """Handle force kill button click."""
+        self.destroy()
         if self.on_force_kill:
             self.on_force_kill()
-        self.destroy()
 
     def _on_cancel(self):
         """Handle cancel button click."""
+        self.destroy()
         if self.on_cancel:
             self.on_cancel()
-        self.destroy()
 
 
 class VulnerabilityDetailsDialog(ctk.CTkToplevel):
@@ -955,6 +976,7 @@ class VulnerabilityDetailsDialog(ctk.CTkToplevel):
         self.grab_set()
 
         self._setup_ui()
+        _center_dialog(self, parent)
 
     def _setup_ui(self):
         """Set up the dialog UI."""
@@ -1199,9 +1221,9 @@ class VulnerabilityDetailsDialog(ctk.CTkToplevel):
 
     def _on_close(self):
         """Handle close button click."""
+        self.destroy()
         if self.on_close:
             self.on_close()
-        self.destroy()
 
 
 class ConnectionDetailsDialog(ctk.CTkToplevel):
@@ -1239,15 +1261,18 @@ class ConnectionDetailsDialog(ctk.CTkToplevel):
         self._dns_cache = {}
 
         self.title(f"Connection Details - Port {port_num}")
-        self.geometry("700x500")
+        # Size dialog to fit content - ~40px per row + header/buttons overhead
+        dialog_height = min(max(250 + len(connections) * 40, 350), 700)
+        self.geometry(f"750x{dialog_height}")
         self.resizable(True, True)
-        self.minsize(500, 350)
+        self.minsize(500, 300)
 
         # Center the dialog
         self.transient(parent)
         self.grab_set()
 
         self._setup_ui()
+        _center_dialog(self, parent)
 
     def _setup_ui(self):
         """Set up the dialog UI."""
@@ -1290,7 +1315,21 @@ class ConnectionDetailsDialog(ctk.CTkToplevel):
         content_frame.grid_columnconfigure(0, weight=1)
         content_frame.grid_rowconfigure(0, weight=1)
 
-        # Scrollable frame for connections
+        # Check if this is a multi-process (conflict) port
+        unique_pids = set(c.get("pid", 0) for c in self.connections if c.get("pid"))
+        self._show_process_col = len(unique_pids) > 1
+
+        # Column layout (same DRY pattern as PortListView)
+        if self._show_process_col:
+            self._col_headers = ["Status", "PID", "Process", "Local Address", "Remote Address", "Actions"]
+            self._col_weights = [1, 1, 2, 2, 2, 1]
+            self._col_minwidths = [70, 60, 100, 130, 130, 60]
+        else:
+            self._col_headers = ["Status", "Local Address", "Remote Address", "Hostname", "Actions"]
+            self._col_weights = [1, 2, 2, 2, 1]
+            self._col_minwidths = [70, 140, 140, 140, 80]
+
+        # Scrollable frame for connections (same pattern as PortListView)
         scroll_frame = ctk.CTkScrollableFrame(content_frame)
         scroll_frame.grid(row=0, column=0, sticky="nsew", padx=5, pady=5)
         scroll_frame.grid_columnconfigure(0, weight=1)
@@ -1299,6 +1338,7 @@ class ConnectionDetailsDialog(ctk.CTkToplevel):
         self._create_table_header(scroll_frame)
 
         # Connection rows
+        self._hostname_labels = {}
         for i, conn in enumerate(self.connections):
             self._create_connection_row(scroll_frame, conn, i + 1)
 
@@ -1315,34 +1355,31 @@ class ConnectionDetailsDialog(ctk.CTkToplevel):
         close_btn.grid(row=0, column=0, padx=10)
 
     def _create_table_header(self, parent):
-        """Create the table header row."""
-        header_row = ctk.CTkFrame(parent, fg_color=("#E0E0E0", "#424242"))
-        header_row.grid(row=0, column=0, sticky="ew", pady=(0, 5))
+        """Create the table header row (same pattern as PortListView)."""
+        header_frame = ctk.CTkFrame(parent, fg_color=("#E0E0E0", "#424242"))
+        header_frame.grid(row=0, column=0, sticky="ew", pady=(0, 4))
 
-        headers = ["Status", "Local Address", "Remote Address", "Hostname", "Actions"]
-        weights = [1, 2, 2, 2, 1]
-
-        for i, (header, weight) in enumerate(zip(headers, weights)):
-            header_row.grid_columnconfigure(i, weight=weight)
+        for i, (header, weight, minw) in enumerate(
+            zip(self._col_headers, self._col_weights, self._col_minwidths)
+        ):
+            header_frame.grid_columnconfigure(i, weight=weight, minsize=minw)
             ctk.CTkLabel(
-                header_row,
+                header_frame,
                 text=header,
                 font=ctk.CTkFont(size=12, weight="bold"),
                 anchor="w",
-            ).grid(row=0, column=i, padx=8, pady=8, sticky="ew")
+            ).grid(row=0, column=i, padx=8, pady=6, sticky="ew")
 
-    def _create_connection_row(self, parent, conn: dict, index: int):
-        """Create a row for a single connection."""
-        # Alternate row colors
-        bg_color = ("#FAFAFA", "#303030") if index % 2 == 0 else ("#FFFFFF", "#252525")
+    def _create_connection_row(self, parent, conn: dict, row_num: int):
+        """Create a row for a single connection (same pattern as PortListView._create_row)."""
+        row_frame = ctk.CTkFrame(parent)
+        row_frame.grid(row=row_num, column=0, sticky="ew", pady=2)
 
-        row_frame = ctk.CTkFrame(parent, fg_color=bg_color)
-        row_frame.grid(row=index, column=0, sticky="ew", pady=1)
+        # Apply same column config as header for alignment
+        for i, (weight, minw) in enumerate(zip(self._col_weights, self._col_minwidths)):
+            row_frame.grid_columnconfigure(i, weight=weight, minsize=minw)
 
-        # Configure column weights to match header
-        weights = [1, 2, 2, 2, 1]
-        for i, weight in enumerate(weights):
-            row_frame.grid_columnconfigure(i, weight=weight)
+        col = 0
 
         # Status with color indicator
         status = conn.get("status", "UNKNOWN")
@@ -1358,97 +1395,86 @@ class ConnectionDetailsDialog(ctk.CTkToplevel):
         }
         status_color = status_colors.get(status, "#9E9E9E")
 
-        status_label = ctk.CTkLabel(
+        ctk.CTkLabel(
             row_frame,
             text=status,
             font=ctk.CTkFont(size=11),
             text_color=status_color,
             anchor="w",
-        )
-        status_label.grid(row=0, column=0, padx=8, pady=6, sticky="ew")
+        ).grid(row=0, column=col, padx=8, pady=5, sticky="ew")
+        col += 1
+
+        # PID and Process columns (only for conflict ports)
+        if self._show_process_col:
+            pid = conn.get("pid", 0)
+            process = conn.get("process", "Unknown")
+
+            ctk.CTkLabel(
+                row_frame,
+                text=str(pid) if pid else "-",
+                font=ctk.CTkFont(size=11),
+                anchor="w",
+            ).grid(row=0, column=col, padx=8, pady=5, sticky="ew")
+            col += 1
+
+            ctk.CTkLabel(
+                row_frame,
+                text=process,
+                font=ctk.CTkFont(size=11),
+                anchor="w",
+            ).grid(row=0, column=col, padx=8, pady=5, sticky="ew")
+            col += 1
 
         # Local address
-        local_addr = conn.get("local_address", "")
-        local_label = ctk.CTkLabel(
+        ctk.CTkLabel(
             row_frame,
-            text=local_addr,
+            text=conn.get("local_address", ""),
             font=ctk.CTkFont(size=11),
             anchor="w",
-        )
-        local_label.grid(row=0, column=1, padx=8, pady=6, sticky="ew")
+        ).grid(row=0, column=col, padx=8, pady=5, sticky="ew")
+        col += 1
 
-        # Remote address (with copy button)
+        # Remote address
         remote_addr = conn.get("remote_address", "-")
         remote_ip = conn.get("remote_ip", "")
 
-        remote_frame = ctk.CTkFrame(row_frame, fg_color="transparent")
-        remote_frame.grid(row=0, column=2, padx=8, pady=6, sticky="ew")
-        remote_frame.grid_columnconfigure(0, weight=1)
-
-        remote_label = ctk.CTkLabel(
-            remote_frame,
+        ctk.CTkLabel(
+            row_frame,
             text=remote_addr if remote_addr else "-",
             font=ctk.CTkFont(size=11),
             anchor="w",
-        )
-        remote_label.grid(row=0, column=0, sticky="ew")
+        ).grid(row=0, column=col, padx=8, pady=5, sticky="ew")
+        col += 1
 
-        # Hostname (DNS lookup)
-        hostname_frame = ctk.CTkFrame(row_frame, fg_color="transparent")
-        hostname_frame.grid(row=0, column=3, padx=8, pady=6, sticky="ew")
-        hostname_frame.grid_columnconfigure(0, weight=1)
-
-        hostname_label = ctk.CTkLabel(
-            hostname_frame,
-            text="-",
-            font=ctk.CTkFont(size=11),
-            anchor="w",
-        )
-        hostname_label.grid(row=0, column=0, sticky="ew")
-
-        # Store reference for DNS lookup button
-        self._hostname_labels = getattr(self, '_hostname_labels', {})
-        self._hostname_labels[index] = (hostname_label, remote_ip)
+        # Hostname column (only for non-conflict layout)
+        if not self._show_process_col:
+            hostname_label = ctk.CTkLabel(
+                row_frame,
+                text="-",
+                font=ctk.CTkFont(size=11),
+                anchor="w",
+            )
+            hostname_label.grid(row=0, column=col, padx=8, pady=5, sticky="ew")
+            self._hostname_labels[row_num] = (hostname_label, remote_ip)
+            col += 1
 
         # Actions column
-        actions_frame = ctk.CTkFrame(row_frame, fg_color="transparent")
-        actions_frame.grid(row=0, column=4, padx=4, pady=4, sticky="ew")
-
         if remote_addr and remote_addr != "-":
-            # Copy button
             copy_btn = ctk.CTkButton(
-                actions_frame,
-                text="📋",
+                row_frame,
+                text="Copy",
                 command=lambda addr=remote_addr: self._copy_to_clipboard(addr),
-                width=28,
+                width=50,
                 height=24,
-                font=ctk.CTkFont(size=12),
+                font=ctk.CTkFont(size=10),
                 fg_color="transparent",
                 border_width=1,
                 text_color=("#1976D2", "#64B5F6"),
                 border_color=("#1976D2", "#64B5F6"),
                 hover_color=("#E3F2FD", "#1E3A5F"),
             )
-            copy_btn.grid(row=0, column=0, padx=2)
+            copy_btn.grid(row=0, column=col, padx=4, pady=5)
             Tooltip(copy_btn, "Copy remote address")
-
-            # DNS lookup button
-            if remote_ip:
-                dns_btn = ctk.CTkButton(
-                    actions_frame,
-                    text="🔍",
-                    command=lambda ip=remote_ip, idx=index: self._do_dns_lookup(ip, idx),
-                    width=28,
-                    height=24,
-                    font=ctk.CTkFont(size=12),
-                    fg_color="transparent",
-                    border_width=1,
-                    text_color=("#1976D2", "#64B5F6"),
-                    border_color=("#1976D2", "#64B5F6"),
-                    hover_color=("#E3F2FD", "#1E3A5F"),
-                )
-                dns_btn.grid(row=0, column=1, padx=2)
-                Tooltip(dns_btn, "Reverse DNS lookup")
 
     def _copy_to_clipboard(self, text: str):
         """Copy text to clipboard."""
@@ -1485,9 +1511,9 @@ class ConnectionDetailsDialog(ctk.CTkToplevel):
 
     def _on_close_dialog(self):
         """Handle close button click."""
+        self.destroy()
         if self.on_close:
             self.on_close()
-        self.destroy()
 
 
 class ProcessDetailsDialog(ctk.CTkToplevel):
@@ -1528,6 +1554,7 @@ class ProcessDetailsDialog(ctk.CTkToplevel):
         self.grab_set()
 
         self._setup_ui()
+        _center_dialog(self, parent)
 
     def _setup_ui(self):
         """Set up the dialog UI."""
@@ -1619,6 +1646,11 @@ class ProcessDetailsDialog(ctk.CTkToplevel):
         if path:
             details.append(("Executable Path", path))
 
+        # Windows Services
+        win_services = self.process_info.get("windows_services", "")
+        if win_services:
+            details.append(("Windows Services", win_services))
+
         # Command line (at the end since it can be long)
         cmdline = self.process_info.get("cmdline", "")
         if cmdline:
@@ -1635,7 +1667,7 @@ class ProcessDetailsDialog(ctk.CTkToplevel):
                 label.grid(row=row, column=0, padx=10, pady=5, sticky="nw")
 
                 # Use wraplength for long values
-                wrap = 350 if label_text in ("Command Line", "Executable Path") else 250
+                wrap = 350 if label_text in ("Command Line", "Executable Path", "Windows Services") else 250
                 value_label = ctk.CTkLabel(
                     content_frame,
                     text=str(value),
@@ -1706,9 +1738,9 @@ class ProcessDetailsDialog(ctk.CTkToplevel):
 
     def _on_close_proc(self):
         """Handle close button click."""
+        self.destroy()
         if self.on_close:
             self.on_close()
-        self.destroy()
 
 
 class CategoryManagementDialog(ctk.CTkToplevel):
@@ -1757,10 +1789,21 @@ class CategoryManagementDialog(ctk.CTkToplevel):
         self.on_categories_changed = on_categories_changed
         self.selected_category_id = None
 
+        # Step tracking for guided workflow
+        self.current_step = 1  # Steps: 1=Create, 2=Edit name, 3=Pick color, 4=Add rules, 5+=Save
+        self.step_completion = {
+            1: True,   # Create category is always available
+            2: False,  # Edit name (enabled after category selection)
+            3: False,  # Pick color (enabled after name entry)
+            4: False,  # Add rules (enabled after color selection)
+            5: False,  # Save (enabled after rules added or at any point)
+        }
+        self.color_selected = False
+
         self.title("Manage Custom Categories")
-        self.geometry("800x600")
+        self.geometry("800x610")
         self.resizable(True, True)
-        self.minsize(700, 500)
+        self.minsize(700, 700)
 
         # Center the dialog
         self.transient(parent)
@@ -1768,6 +1811,8 @@ class CategoryManagementDialog(ctk.CTkToplevel):
 
         self._setup_ui()
         self._refresh_category_list()
+        self._update_button_states()
+        _center_dialog(self, parent)
 
     def _setup_ui(self):
         """Set up the dialog UI."""
@@ -1813,7 +1858,7 @@ class CategoryManagementDialog(ctk.CTkToplevel):
         ).grid(row=0, column=0, sticky="w")
 
         # Add category button
-        add_btn = ctk.CTkButton(
+        self.add_category_btn = ctk.CTkButton(
             list_header,
             text="+ New",
             command=self._on_add_category,
@@ -1822,17 +1867,17 @@ class CategoryManagementDialog(ctk.CTkToplevel):
             fg_color="#4CAF50",
             hover_color="#388E3C",
         )
-        add_btn.grid(row=0, column=1, sticky="e")
+        self.add_category_btn.grid(row=0, column=1, sticky="e")
 
         # Import defaults button
-        import_btn = ctk.CTkButton(
+        self.import_defaults_btn = ctk.CTkButton(
             list_header,
             text="Import Defaults",
             command=self._on_import_defaults,
             width=100,
             height=28,
         )
-        import_btn.grid(row=0, column=2, sticky="e", padx=(5, 0))
+        self.import_defaults_btn.grid(row=0, column=2, sticky="e", padx=(5, 0))
 
         # Scrollable category list
         self.category_list = ctk.CTkScrollableFrame(left_panel)
@@ -1859,8 +1904,9 @@ class CategoryManagementDialog(ctk.CTkToplevel):
         name_frame.grid_columnconfigure(1, weight=1)
 
         ctk.CTkLabel(name_frame, text="Name:").grid(row=0, column=0, sticky="w", padx=(0, 10))
-        self.name_entry = ctk.CTkEntry(name_frame, placeholder_text="Category name")
+        self.name_entry = ctk.CTkEntry(name_frame, placeholder_text="Category name", state="disabled")
         self.name_entry.grid(row=0, column=1, sticky="ew")
+        self.name_entry.bind("<KeyRelease>", self._on_name_changed)
 
         # Color picker
         color_frame = ctk.CTkFrame(self.right_panel, fg_color="transparent")
@@ -1874,23 +1920,26 @@ class CategoryManagementDialog(ctk.CTkToplevel):
         self.color_preview.configure(fg_color=self.selected_color)
 
         # Color palette
-        palette_frame = ctk.CTkFrame(color_frame, fg_color="transparent")
-        palette_frame.grid(row=0, column=2, sticky="w", padx=10)
+        self.palette_frame = ctk.CTkFrame(color_frame, fg_color="transparent")
+        self.palette_frame.grid(row=0, column=2, sticky="w", padx=10)
 
+        self.color_buttons = []
         for i, color in enumerate(self.PRESET_COLORS):
             col = i % 8
             row = i // 8
             color_btn = ctk.CTkButton(
-                palette_frame,
+                self.palette_frame,
                 text="",
                 width=25,
                 height=25,
                 corner_radius=3,
                 fg_color=color,
                 hover_color=color,
-                command=lambda c=color: self._select_color(c),
+                command=lambda c=color: self._on_color_selected(c),
+                state="disabled",
             )
             color_btn.grid(row=row, column=col, padx=1, pady=1)
+            self.color_buttons.append(color_btn)
 
         # Rules section
         rules_header = ctk.CTkFrame(self.right_panel, fg_color="transparent")
@@ -1903,15 +1952,16 @@ class CategoryManagementDialog(ctk.CTkToplevel):
             font=ctk.CTkFont(size=12, weight="bold"),
         ).grid(row=0, column=0, sticky="w")
 
-        add_rule_btn = ctk.CTkButton(
+        self.add_rule_btn = ctk.CTkButton(
             rules_header,
             text="+ Add Rule",
             command=self._on_add_rule,
             width=80,
             height=24,
             font=ctk.CTkFont(size=11),
+            state="disabled",
         )
-        add_rule_btn.grid(row=0, column=1, sticky="e")
+        self.add_rule_btn.grid(row=0, column=1, sticky="e")
 
         # Rules list
         self.rules_list = ctk.CTkScrollableFrame(self.right_panel, height=150)
@@ -2019,6 +2069,7 @@ class CategoryManagementDialog(ctk.CTkToplevel):
         # Make the whole item clickable
         for widget in [item_frame, color_indicator, name_label, count_label]:
             widget.bind("<Button-1>", lambda e, cid=category.id: self._select_category(cid))
+            widget.bind("<Button-3>", lambda e, cid=category.id: self._show_context_menu(e, cid))
 
     def _select_category(self, category_id: str):
         """Select a category for editing.
@@ -2032,16 +2083,129 @@ class CategoryManagementDialog(ctk.CTkToplevel):
         if category:
             # Update editor
             self.editor_title.configure(text=f"Editing: {category.name}")
+            self.name_entry.configure(state="normal")
             self.name_entry.delete(0, "end")
             self.name_entry.insert(0, category.name)
             self._select_color(category.color)
             self._refresh_rules_list(category)
 
+            # Mark steps as completed
+            self.step_completion[2] = True  # Name entry enabled
+            self.step_completion[3] = True  # Color selection enabled
+            self.step_completion[4] = True  # Add rules enabled
+            self.step_completion[5] = len(category.rules) > 0  # Save if rules exist
+
             # Enable buttons
             self.save_btn.configure(state="normal")
             self.delete_btn.configure(state="normal")
+            self._update_button_states()
 
         self._refresh_category_list()
+
+    def _update_button_states(self):
+        """Update button states based on current step completion."""
+        # Color buttons enabled after name entry
+        for btn in self.color_buttons:
+            if self.step_completion[2]:
+                btn.configure(state="normal")
+            else:
+                btn.configure(state="disabled")
+
+        # Add rule button enabled after color selection
+        if self.step_completion[3] and self.color_selected:
+            self.add_rule_btn.configure(state="normal")
+        else:
+            self.add_rule_btn.configure(state="disabled")
+
+    def _on_name_changed(self, event=None):
+        """Handle name entry change."""
+        if self.selected_category_id and self.name_entry.get().strip():
+            self.step_completion[2] = True
+            # Enable color buttons
+            for btn in self.color_buttons:
+                btn.configure(state="normal")
+
+    def _on_color_selected(self, color: str):
+        """Handle color selection.
+
+        Args:
+            color: Hex color code
+        """
+        self._select_color(color)
+        self.color_selected = True
+        self.step_completion[3] = True
+        # Enable add rule button
+        self.add_rule_btn.configure(state="normal")
+
+    def _show_context_menu(self, event, category_id: str):
+        """Show right-click context menu for a category.
+
+        Args:
+            event: The event object
+            category_id: ID of the category
+        """
+        # Select the category first
+        self._select_category(category_id)
+
+        # Create context menu
+        context_menu = Menu(self, tearoff=0)
+        context_menu.add_command(
+            label="Edit",
+            command=lambda: None,  # Category already selected, editor is shown
+        )
+        context_menu.add_command(
+            label="Rename",
+            command=lambda: self._rename_category(category_id),
+        )
+        context_menu.add_separator()
+        context_menu.add_command(
+            label="Delete",
+            command=lambda: self._on_delete(),
+        )
+
+        # Show the menu at cursor position
+        try:
+            context_menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            context_menu.grab_release()
+
+    def _rename_category(self, category_id: str):
+        """Show a dialog to rename a category.
+
+        Args:
+            category_id: ID of the category to rename
+        """
+        category = self.categories_service.get_category(category_id)
+        if not category:
+            return
+
+        # Create a simple rename dialog
+        RenameDialog(
+            self,
+            title="Rename Category",
+            current_name=category.name,
+            on_confirm=lambda new_name: self._do_rename(category_id, new_name),
+        )
+
+    def _do_rename(self, category_id: str, new_name: str):
+        """Actually rename the category.
+
+        Args:
+            category_id: ID of the category
+            new_name: New name for the category
+        """
+        new_name = new_name.strip()
+        if not new_name:
+            return
+
+        self.categories_service.update_category(category_id, name=new_name)
+        self._refresh_category_list()
+
+        # Update editor if this is the selected category
+        if self.selected_category_id == category_id:
+            self._select_category(category_id)
+
+        self._notify_changes()
 
     def _select_color(self, color: str):
         """Select a color.
@@ -2259,9 +2423,9 @@ class CategoryManagementDialog(ctk.CTkToplevel):
 
     def _on_close_dialog(self):
         """Handle close button click."""
+        self.destroy()
         if self.on_close:
             self.on_close()
-        self.destroy()
 
 
 class AddRuleDialog(ctk.CTkToplevel):
@@ -2282,15 +2446,20 @@ class AddRuleDialog(ctk.CTkToplevel):
         super().__init__(parent, **kwargs)
 
         self.on_confirm = on_confirm
+        self.pattern_entered = False
 
         self.title("Add Matching Rule")
-        self.geometry("400x250")
+        self.geometry("400x265")
         self.resizable(False, False)
 
         self.transient(parent)
         self.grab_set()
 
         self._setup_ui()
+        # Enable pattern entry since "port" is the default selection
+        self.pattern_entry.configure(state="normal")
+        self._update_button_state()
+        _center_dialog(self, parent)
 
     def _setup_ui(self):
         """Set up the dialog UI."""
@@ -2331,8 +2500,10 @@ class AddRuleDialog(ctk.CTkToplevel):
             pattern_frame,
             placeholder_text="e.g., 8080",
             width=200,
+            state="disabled",
         )
         self.pattern_entry.grid(row=1, column=0, sticky="w", pady=5)
+        self.pattern_entry.bind("<KeyRelease>", self._on_pattern_changed)
 
         # Help text
         self.help_label = ctk.CTkLabel(
@@ -2354,17 +2525,38 @@ class AddRuleDialog(ctk.CTkToplevel):
             width=100,
         ).grid(row=0, column=0, padx=10)
 
-        ctk.CTkButton(
+        self.add_rule_confirm_btn = ctk.CTkButton(
             btn_frame,
             text="Add Rule",
             command=self._on_add,
             width=100,
             fg_color="#4CAF50",
             hover_color="#388E3C",
-        ).grid(row=0, column=1, padx=10)
+            state="disabled",
+        )
+        self.add_rule_confirm_btn.grid(row=0, column=1, padx=10)
+
+    def _update_button_state(self):
+        """Update button state based on pattern entry."""
+        if self.pattern_entered and self.pattern_entry.get().strip():
+            self.add_rule_confirm_btn.configure(state="normal")
+        else:
+            self.add_rule_confirm_btn.configure(state="disabled")
+
+    def _on_pattern_changed(self, event=None):
+        """Handle pattern entry change."""
+        if self.pattern_entry.get().strip():
+            self.pattern_entered = True
+            self.add_rule_confirm_btn.configure(state="normal")
+        else:
+            self.pattern_entered = False
+            self.add_rule_confirm_btn.configure(state="disabled")
 
     def _on_type_change(self, value):
         """Handle rule type change."""
+        # Enable pattern entry when type is selected
+        self.pattern_entry.configure(state="normal")
+
         if value == "port":
             self.pattern_label.configure(text="Port Number:")
             self.pattern_entry.configure(placeholder_text="e.g., 8080")
@@ -2386,10 +2578,95 @@ class AddRuleDialog(ctk.CTkToplevel):
         if not pattern:
             return
 
+        self.destroy()
         if self.on_confirm:
             self.on_confirm(rule_type, pattern)
 
+
+class RenameDialog(ctk.CTkToplevel):
+    """Dialog for renaming a category."""
+
+    def __init__(
+        self,
+        parent,
+        title: str = "Rename",
+        current_name: str = "",
+        on_confirm: Optional[Callable[[str], None]] = None,
+        **kwargs
+    ):
+        """Initialize the rename dialog.
+
+        Args:
+            parent: Parent widget
+            title: Dialog title
+            current_name: Current name to display
+            on_confirm: Callback with new name when confirmed
+        """
+        super().__init__(parent, **kwargs)
+
+        self.on_confirm = on_confirm
+
+        self.title(title)
+        self.geometry("350x150")
+        self.resizable(False, False)
+
+        self.transient(parent)
+        self.grab_set()
+
+        self._setup_ui(current_name)
+        _center_dialog(self, parent)
+
+    def _setup_ui(self, current_name: str):
+        """Set up the dialog UI."""
+        self.grid_columnconfigure(0, weight=1)
+
+        # Label
+        ctk.CTkLabel(
+            self,
+            text="Enter new name:",
+            font=ctk.CTkFont(size=12),
+        ).grid(row=0, column=0, pady=(20, 10), padx=20, sticky="w")
+
+        # Text entry
+        self.name_entry = ctk.CTkEntry(
+            self,
+            placeholder_text="Category name",
+            font=ctk.CTkFont(size=12),
+        )
+        self.name_entry.grid(row=1, column=0, pady=10, padx=20, sticky="ew")
+        self.name_entry.insert(0, current_name)
+        self.name_entry.select_range(0, "end")
+        self.name_entry.focus()
+
+        # Buttons
+        btn_frame = ctk.CTkFrame(self, fg_color="transparent")
+        btn_frame.grid(row=2, column=0, pady=20)
+
+        ctk.CTkButton(
+            btn_frame,
+            text="Cancel",
+            command=self.destroy,
+            width=100,
+        ).grid(row=0, column=0, padx=10)
+
+        ctk.CTkButton(
+            btn_frame,
+            text="Rename",
+            command=self._on_confirm_click,
+            width=100,
+            fg_color="#4CAF50",
+            hover_color="#388E3C",
+        ).grid(row=0, column=1, padx=10)
+
+        # Bind Enter key
+        self.name_entry.bind("<Return>", lambda e: self._on_confirm_click())
+
+    def _on_confirm_click(self):
+        """Handle confirm button click."""
+        new_name = self.name_entry.get().strip()
         self.destroy()
+        if new_name and self.on_confirm:
+            self.on_confirm(new_name)
 
 
 class KeyboardShortcutsDialog(ctk.CTkToplevel):
@@ -2416,16 +2693,7 @@ class KeyboardShortcutsDialog(ctk.CTkToplevel):
         self._setup_ui()
 
         # Center the dialog on parent
-        self.update_idletasks()
-        parent_x = parent.winfo_rootx()
-        parent_y = parent.winfo_rooty()
-        parent_width = parent.winfo_width()
-        parent_height = parent.winfo_height()
-        dialog_width = self.winfo_width()
-        dialog_height = self.winfo_height()
-        x = parent_x + (parent_width - dialog_width) // 2
-        y = parent_y + (parent_height - dialog_height) // 2
-        self.geometry(f"+{x}+{y}")
+        _center_dialog(self, parent)
 
     def _setup_ui(self):
         """Set up the dialog UI."""
@@ -2527,3 +2795,239 @@ class KeyboardShortcutsDialog(ctk.CTkToplevel):
             width=100,
         )
         close_btn.grid(row=2, column=0, pady=15)
+
+
+class ImproveScoreDialog(ctk.CTkToplevel):
+    """Dialog showing security score breakdown with actionable fix buttons."""
+
+    def __init__(
+        self,
+        parent,
+        breakdown,
+        security_score_service,
+        on_fix_click: Optional[Callable[[str], None]] = None,
+        on_close: Optional[Callable[[], None]] = None,
+        **kwargs
+    ):
+        """Initialize the Improve Score dialog.
+
+        Args:
+            parent: Parent window
+            breakdown: ScoreBreakdown dataclass instance
+            security_score_service: SecurityScore service for grade descriptions
+            on_fix_click: Callback receiving category key when Fix is clicked
+            on_close: Callback when the dialog is closed
+        """
+        super().__init__(parent, **kwargs)
+
+        self.breakdown = breakdown
+        self.security_score_service = security_score_service
+        self.on_fix_click = on_fix_click
+        self.on_close_callback = on_close
+
+        self.title("Improve Your Security Score")
+        self.geometry("520x480")
+        self.resizable(True, True)
+        self.minsize(420, 380)
+
+        self.transient(parent)
+        self.grab_set()
+        self.bind("<Escape>", lambda e: self._close())
+        self.protocol("WM_DELETE_WINDOW", self._close)
+
+        self._setup_ui()
+        _center_dialog(self, parent)
+
+    def _setup_ui(self):
+        """Build the dialog UI."""
+        bd = self.breakdown
+
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=1)
+
+        # Header frame with current score and potential score
+        header_frame = ctk.CTkFrame(self, fg_color="transparent")
+        header_frame.grid(row=0, column=0, sticky="ew", padx=20, pady=(20, 10))
+        header_frame.grid_columnconfigure(0, weight=1)
+        header_frame.grid_columnconfigure(1, weight=1)
+
+        # Current score section
+        current_frame = ctk.CTkFrame(header_frame, corner_radius=12)
+        current_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 5))
+
+        # Score color based on status
+        if bd.status == "good":
+            score_fg = "#2E7D32"
+        elif bd.status == "caution":
+            score_fg = "#E65100"
+        else:
+            score_fg = "#C62828"
+
+        current_frame.configure(fg_color=score_fg)
+
+        ctk.CTkLabel(
+            current_frame,
+            text=str(bd.total_score),
+            font=ctk.CTkFont(size=36, weight="bold"),
+            text_color="white",
+        ).pack(pady=(10, 0))
+
+        ctk.CTkLabel(
+            current_frame,
+            text=f"Grade: {bd.grade} - Current",
+            font=ctk.CTkFont(size=12),
+            text_color="#E8F5E9",
+        ).pack(pady=(0, 10))
+
+        # Potential score section
+        fixable_deductions = (
+            bd.suspicious_ports_deduction +
+            bd.critical_ports_deduction +
+            bd.caution_ports_deduction +
+            bd.conflict_deduction +
+            bd.high_port_count_deduction
+        )
+        potential_score = min(100, bd.total_score + fixable_deductions)
+        potential_grade, _, potential_color = self.security_score_service._get_grade(potential_score)
+
+        potential_frame = ctk.CTkFrame(header_frame, corner_radius=12, fg_color="#2E7D32")
+        potential_frame.grid(row=0, column=1, sticky="nsew", padx=(5, 0))
+
+        ctk.CTkLabel(
+            potential_frame,
+            text=str(potential_score),
+            font=ctk.CTkFont(size=36, weight="bold"),
+            text_color="white",
+        ).pack(pady=(10, 0))
+
+        ctk.CTkLabel(
+            potential_frame,
+            text=f"Grade: {potential_grade} - Potential",
+            font=ctk.CTkFont(size=12),
+            text_color="#E8F5E9",
+        ).pack(pady=(0, 10))
+
+        # Deductions list
+        deduction_items = []
+        if bd.suspicious_ports_deduction > 0:
+            deduction_items.append({
+                "key": "suspicious", "name": f"Suspicious Ports ({bd.suspicious_count})",
+                "deduction": bd.suspicious_ports_deduction, "color": "#E74C3C",
+                "icon": "!!", "fix_label": "View Suspicious",
+            })
+        if bd.critical_ports_deduction > 0:
+            deduction_items.append({
+                "key": "critical", "name": f"Critical Ports ({bd.critical_count})",
+                "deduction": bd.critical_ports_deduction, "color": "#E67E22",
+                "icon": "!!", "fix_label": "View Critical",
+            })
+        if bd.caution_ports_deduction > 0:
+            deduction_items.append({
+                "key": "caution", "name": f"Caution Ports ({bd.caution_count})",
+                "deduction": bd.caution_ports_deduction, "color": "#F39C12",
+                "icon": "!", "fix_label": "View Caution",
+            })
+        if bd.anomaly_deduction > 0:
+            deduction_items.append({
+                "key": "anomaly", "name": f"Anomalies ({bd.anomaly_count})",
+                "deduction": bd.anomaly_deduction, "color": "#9B59B6",
+                "icon": "!", "fix_label": None,
+            })
+        if bd.conflict_deduction > 0:
+            deduction_items.append({
+                "key": "conflict", "name": f"Port Conflicts ({bd.conflict_count})",
+                "deduction": bd.conflict_deduction, "color": "#E91E63",
+                "icon": "!", "fix_label": "View Conflicts",
+            })
+        if bd.high_port_count_deduction > 0:
+            deduction_items.append({
+                "key": "high_port_count", "name": f"High Port Count ({bd.total_ports})",
+                "deduction": bd.high_port_count_deduction, "color": "#95A5A6",
+                "icon": "i", "fix_label": "View All Ports",
+            })
+
+        # Scrollable deduction list
+        scroll_frame = ctk.CTkScrollableFrame(self, height=250)
+        scroll_frame.grid(row=1, column=0, sticky="nsew", padx=20, pady=5)
+        scroll_frame.grid_columnconfigure(0, weight=1)
+
+        if not deduction_items:
+            ctk.CTkLabel(
+                scroll_frame,
+                text="No issues detected! Your score is perfect.",
+                font=ctk.CTkFont(size=13),
+                text_color="#4CAF50",
+            ).grid(row=0, column=0, pady=20)
+        else:
+            # Section header
+            ctk.CTkLabel(
+                scroll_frame,
+                text="Score Deductions:",
+                font=ctk.CTkFont(size=14, weight="bold"),
+            ).grid(row=0, column=0, sticky="w", padx=5, pady=(5, 8))
+
+            for i, item in enumerate(deduction_items):
+                row_frame = ctk.CTkFrame(scroll_frame, corner_radius=8)
+                row_frame.grid(row=i + 1, column=0, sticky="ew", pady=3, padx=5)
+                row_frame.grid_columnconfigure(1, weight=1)
+
+                # Color-coded icon
+                icon_lbl = ctk.CTkLabel(
+                    row_frame, text=item["icon"], width=30,
+                    text_color=item["color"],
+                    font=ctk.CTkFont(size=16, weight="bold"),
+                )
+                icon_lbl.grid(row=0, column=0, padx=(10, 5), pady=10)
+
+                # Category info
+                info_frame = ctk.CTkFrame(row_frame, fg_color="transparent")
+                info_frame.grid(row=0, column=1, sticky="ew", padx=5, pady=5)
+
+                ctk.CTkLabel(
+                    info_frame, text=item["name"],
+                    font=ctk.CTkFont(size=13, weight="bold"), anchor="w",
+                ).pack(anchor="w")
+
+                ctk.CTkLabel(
+                    info_frame, text=f"-{item['deduction']} points",
+                    font=ctk.CTkFont(size=11), text_color=item["color"], anchor="w",
+                ).pack(anchor="w")
+
+                # Fix button
+                if item["fix_label"] and self.on_fix_click:
+                    fix_btn = ctk.CTkButton(
+                        row_frame, text=item["fix_label"],
+                        command=lambda k=item["key"]: self._on_fix(k),
+                        width=110, height=28,
+                        fg_color="#2196F3", hover_color="#1976D2",
+                    )
+                    fix_btn.grid(row=0, column=2, padx=10, pady=10)
+
+        # Footer
+        footer_frame = ctk.CTkFrame(self, fg_color="transparent")
+        footer_frame.grid(row=2, column=0, sticky="ew", padx=20, pady=(5, 15))
+        footer_frame.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            footer_frame,
+            text=f"Total Ports Monitored: {bd.total_ports}",
+            font=ctk.CTkFont(size=11),
+            text_color="gray",
+        ).grid(row=0, column=0, sticky="w")
+
+        ctk.CTkButton(
+            footer_frame, text="Close", command=self._close,
+            width=100, fg_color="#555555", hover_color="#666666",
+        ).grid(row=0, column=1, sticky="e")
+
+    def _close(self):
+        """Close the dialog and notify parent."""
+        self.destroy()
+        if self.on_close_callback:
+            self.on_close_callback()
+
+    def _on_fix(self, category_key: str):
+        """Handle fix button click."""
+        self._close()
+        if self.on_fix_click:
+            self.on_fix_click(category_key)

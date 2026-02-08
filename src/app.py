@@ -17,6 +17,7 @@ from .services.security_score import SecurityScore
 from .services.vulnerability_db import VulnerabilityDatabase
 from .services.custom_categories import CustomCategoriesService
 from .services.favorites import FavoritesService
+from .services.win_service_resolver import WinServiceResolver
 
 
 class PortManagerApp:
@@ -35,7 +36,8 @@ class PortManagerApp:
         self.root.minsize(900, 600)
 
         # Initialize services
-        self.port_scanner = PortScanner()
+        self.win_service_resolver = WinServiceResolver()
+        self.port_scanner = PortScanner(win_service_resolver=self.win_service_resolver)
         self.vulnerability_db = VulnerabilityDatabase()
         self.classifier = PortClassifier(vulnerability_db=self.vulnerability_db)
         self.anomaly_detector = AnomalyDetector()
@@ -140,17 +142,21 @@ class PortManagerApp:
                 security_score=self.security_score,
                 vulnerability_db=self.vulnerability_db,
                 on_process_click=self._navigate_to_process,
+                on_risk_card_click=self._navigate_to_risk_level,
+                on_resolve_click=self._navigate_to_resolve,
             )
 
         self.dashboard_view.grid(row=0, column=0, sticky="nsew")
         self.current_view = "dashboard"
         self.navbar.set_active("dashboard")
 
-    def show_port_list(self, filter_process: Optional[str] = None):
+    def show_port_list(self, filter_process: Optional[str] = None, filter_risk: Optional[str] = None, filter_port: Optional[str] = None):
         """Show the port list view.
 
         Args:
             filter_process: Optional process name to filter by
+            filter_risk: Optional risk level to filter by ("safe", "caution", "critical")
+            filter_port: Optional port number to filter by (as string)
         """
         # Always navigate even if already on port list (to apply new filter)
         if self.current_view != "port_list":
@@ -165,6 +171,8 @@ class PortManagerApp:
                 custom_categories=self.custom_categories,
                 favorites_service=self.favorites_service,
                 on_command=self._add_command_to_history,
+                on_port_released=self.refresh_data,
+                on_refresh_click=self.refresh_data,
             )
 
         self.port_list_view.grid(row=0, column=0, sticky="nsew")
@@ -176,6 +184,18 @@ class PortManagerApp:
             self.port_list_view.search_var.set(filter_process)
             self.port_list_view._apply_filters()
 
+        # Apply risk level filter if provided
+        if filter_risk:
+            # Clear search filter first to avoid conflicts
+            self.port_list_view.search_var.set("")
+            # Now apply the risk level filter
+            self.port_list_view._filter_by_risk_level(filter_risk)
+
+        # Apply port number filter if provided
+        if filter_port:
+            self.port_list_view.search_var.set(filter_port)
+            self.port_list_view._apply_filters()
+
     def _navigate_to_process(self, process_name: str):
         """Navigate to port list filtered by the given process name.
 
@@ -183,6 +203,28 @@ class PortManagerApp:
             process_name: Name of the process to filter by
         """
         self.show_port_list(filter_process=process_name)
+
+    def _navigate_to_risk_level(self, risk_level: str):
+        """Navigate to port list filtered by the given risk level.
+
+        Args:
+            risk_level: Risk level to filter by ("safe", "caution", "critical", or "all" for no filter)
+        """
+        if risk_level == "all":
+            self.show_port_list()
+        else:
+            self.show_port_list(filter_risk=risk_level)
+
+    def _navigate_to_resolve(self, port_num: int, pid: int):
+        """Navigate to port list filtered to and pre-selecting a specific port.
+
+        Args:
+            port_num: Port number to select
+            pid: Process ID to match
+        """
+        self.show_port_list(filter_port=str(port_num))
+        if self.port_list_view:
+            self.port_list_view.select_port(port_num, pid)
 
     def _hide_current_view(self):
         """Hide the current view."""

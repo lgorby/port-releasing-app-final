@@ -297,6 +297,14 @@ class PortClassifier:
         """
         return port_info.get("has_time_wait", False)
 
+    # User-friendly explanations for problematic socket states
+    SOCKET_STATE_EXPLANATIONS = {
+        "CLOSE_WAIT": "The remote side closed the connection, but the local application hasn't released it yet. Usually harmless and clears up when the application finishes processing.",
+        "TIME_WAIT": "The connection was recently closed and the OS is briefly holding the port to ensure all data was delivered. This is normal and resolves automatically within 1-2 minutes.",
+        "FIN_WAIT1": "This side initiated a close but hasn't received acknowledgement yet. Should resolve shortly; if it persists, the remote side may be unresponsive.",
+        "FIN_WAIT2": "The close was acknowledged but the remote side hasn't finished yet. Usually resolves on its own within a few seconds.",
+    }
+
     def get_conflict_info(self, port_info: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """
         Get detailed conflict information for a port.
@@ -305,7 +313,8 @@ class PortClassifier:
             port_info: Dictionary containing port information
 
         Returns:
-            Dictionary with conflict details or None if no conflict
+            Dictionary with conflict details or None if no conflict.
+            Includes: type, message, suggestion, severity, explanation.
         """
         has_conflict = port_info.get("has_conflict", False)
         has_time_wait = port_info.get("has_time_wait", False)
@@ -317,6 +326,8 @@ class PortClassifier:
             "type": [],
             "message": "",
             "suggestion": "",
+            "severity": "low",
+            "explanation": "",
         }
 
         port = port_info.get("port", 0)
@@ -329,18 +340,50 @@ class PortClassifier:
             conflict_info["message"] = f"Multiple processes bound to {protocol} port {port}: {', '.join(processes)}"
             conflict_info["conflicting_processes"] = processes
             conflict_info["conflicting_pids"] = pids
-            conflict_info["suggestion"] = "Release one of the conflicting processes to free the port."
+            conflict_info["severity"] = "high"
+            conflict_info["explanation"] = (
+                "Two or more programs are trying to use the same network port. "
+                "This can cause connection errors or unstable behavior for one or both programs."
+            )
+            conflict_info["suggestion"] = (
+                "Release one of the conflicting processes to free the port. "
+                "Keep the one you need and close the other."
+            )
 
         if has_time_wait:
             states = port_info.get("socket_states", [])
+            problematic_states = [s for s in states if s in self.SOCKET_STATE_EXPLANATIONS]
             conflict_info["type"].append("socket_state")
+
             if has_conflict:
                 conflict_info["message"] += f"\nSocket in problematic state: {', '.join(states)}"
             else:
                 conflict_info["message"] = f"Port {port} has connections in problematic state: {', '.join(states)}"
+                # Build explanation from individual state descriptions
+                state_explanations = []
+                for state in problematic_states:
+                    desc = self.SOCKET_STATE_EXPLANATIONS.get(state, "")
+                    if desc:
+                        state_explanations.append(f"{state}: {desc}")
+                if state_explanations:
+                    conflict_info["explanation"] = "\n".join(state_explanations)
+                else:
+                    conflict_info["explanation"] = "The connection is in a transitional state. This is usually temporary and resolves on its own."
+
             conflict_info["socket_states"] = states
-            if not conflict_info["suggestion"]:
-                conflict_info["suggestion"] = "Wait for connection to fully close or restart the application."
+
+            # Socket state issues are typically low severity unless combined with a process conflict
+            if not has_conflict:
+                # CLOSE_WAIT can indicate a leaked connection (app bug), worth noting
+                if "CLOSE_WAIT" in states:
+                    conflict_info["severity"] = "medium"
+                    conflict_info["suggestion"] = (
+                        "CLOSE_WAIT often means the application didn't properly close a connection. "
+                        "Restarting the application usually fixes this. No urgent action needed."
+                    )
+                else:
+                    conflict_info["severity"] = "low"
+                    conflict_info["suggestion"] = "No action needed. This will resolve automatically within a few minutes."
 
         return conflict_info
 

@@ -26,6 +26,8 @@ class DashboardView(ctk.CTkFrame):
         security_score: "SecurityScore" = None,
         vulnerability_db=None,
         on_process_click: Optional[Callable[[str], None]] = None,
+        on_risk_card_click: Optional[Callable[[str], None]] = None,
+        on_resolve_click: Optional[Callable[[int, int], None]] = None,
         **kwargs
     ):
         """Initialize the dashboard view.
@@ -39,6 +41,10 @@ class DashboardView(ctk.CTkFrame):
             vulnerability_db: VulnerabilityDatabase service instance (optional)
             on_process_click: Callback when a process is clicked in statistics
                               Receives the process name as argument
+            on_risk_card_click: Callback when a risk level card is clicked
+                               Receives risk level ("safe", "caution", "critical")
+            on_resolve_click: Callback when resolve is clicked on an alert
+                             Receives (port_num, pid) to navigate and pre-select
         """
         super().__init__(parent, **kwargs)
 
@@ -49,27 +55,37 @@ class DashboardView(ctk.CTkFrame):
         self.security_score_service = security_score
         self.vulnerability_db = vulnerability_db
         self.on_process_click = on_process_click
+        self.on_risk_card_click = on_risk_card_click
+        self.on_resolve_click = on_resolve_click
         self.error_dialog: Optional["ErrorDialog"] = None
         self.ports: List[Dict[str, Any]] = []  # Store ports for statistics
         self.dismissed_alerts: set = set()  # Track dismissed alerts by port+pid
         self.score_tooltip_visible: bool = False  # Track tooltip visibility
+        self.improve_dialog_open: bool = False  # Track if Improve Score dialog is open
+        self._tooltip_show_id: Optional[str] = None  # ID for scheduled tooltip show
+        self._tooltip_hide_id: Optional[str] = None  # ID for scheduled tooltip hide
+
+        # Column width tracking for resizable columns
+        self.column_widths = [80, 60, 80, 190]  # Initial widths matching minsize values
+        self.resize_active = False
+        self.resize_column = None
+        self.resize_start_x = 0
 
         self._setup_ui()
         self.refresh()
 
     def _setup_ui(self):
         """Set up the dashboard UI."""
-        self.grid_columnconfigure(0, weight=1)
+        self.grid_columnconfigure(0, weight=1)  # Left column
+        self.grid_columnconfigure(1, weight=1)  # Right column
         self.grid_rowconfigure(0, weight=0)  # Title and security score row
         self.grid_rowconfigure(1, weight=0)  # Cards row
-        self.grid_rowconfigure(2, weight=0)  # Alerts section
-        self.grid_rowconfigure(3, weight=1)  # Statistics section expands
-
-        # Header frame (title + security score)
+        self.grid_rowconfigure(2, weight=1)  # Alerts/Port Usage container (expands)
+        
+        # Header frame (title only)
         self.header_frame = ctk.CTkFrame(self, fg_color="transparent")
         self.header_frame.grid(row=0, column=0, sticky="ew", padx=20, pady=(20, 10))
         self.header_frame.grid_columnconfigure(0, weight=1)
-        self.header_frame.grid_columnconfigure(1, weight=0)
 
         # Title
         title = ctk.CTkLabel(
@@ -80,16 +96,24 @@ class DashboardView(ctk.CTkFrame):
         )
         title.grid(row=0, column=0, sticky="w")
 
-        # Security Score Widget (prominent display)
-        self._create_security_score_widget()
-
         # Statistics cards frame
         self.cards_frame = ctk.CTkFrame(self)
         self.cards_frame.grid(row=1, column=0, sticky="ew", padx=20, pady=10)
         self.cards_frame.grid_columnconfigure((0, 1, 2, 3), weight=1)
+        self.cards_frame.grid_columnconfigure(4, weight=0)
 
         # Create statistic cards
         self._create_stat_cards()
+
+        # Security Score Widget (positioned to the right of cards)
+        self._create_security_score_widget()
+
+        # Container for side-by-side layout of alerts and port usage
+        self.content_container = ctk.CTkFrame(self, fg_color="transparent")
+        self.content_container.grid(row=2, column=0, columnspan=2, sticky="nsew", padx=20, pady=10)
+        self.content_container.grid_columnconfigure(0, weight=7)   # Left column for alerts (reduced ~35%)
+        self.content_container.grid_columnconfigure(1, weight=13)  # Right column for port usage (expanded ~65%)
+        self.content_container.grid_rowconfigure(0, weight=1)
 
         # Suspicious ports alerts section
         self._create_alerts_section()
@@ -104,30 +128,115 @@ class DashboardView(ctk.CTkFrame):
             font=ctk.CTkFont(size=14),
         )
 
+    def _create_alerts_section(self):
+        """Create the suspicious ports alerts section."""
+        # Container frame for alerts (will be positioned in content container)
+        self.alerts_frame = ctk.CTkFrame(self.content_container, fg_color="#4A1A4E")
+        self.alerts_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 5))
+
+        # Alerts header
+        self.alerts_header_frame = ctk.CTkFrame(self.alerts_frame, fg_color="transparent")
+        self.alerts_header_frame.pack(fill="x", padx=10, pady=(10, 5))
+
+        self.alerts_title = ctk.CTkLabel(
+            self.alerts_header_frame,
+            text="⚠️ Security Alerts",
+            font=ctk.CTkFont(size=16, weight="bold"),
+            text_color="#E1BEE7",  # Light purple
+        )
+        self.alerts_title.pack(side="left")
+
+        # Dismiss all button
+        self.dismiss_all_btn = ctk.CTkButton(
+            self.alerts_header_frame,
+            text="Dismiss All",
+            command=self._dismiss_all_alerts,
+            width=100,
+            height=28,
+            fg_color="#7B1FA2",
+            hover_color="#9C27B0",
+        )
+        self.dismiss_all_btn.pack(side="right", padx=5)
+
+        # Scrollable frame for alert items
+        self.alerts_list_frame = ctk.CTkScrollableFrame(
+            self.alerts_frame,
+            height=150,
+            fg_color="transparent",
+        )
+        self.alerts_list_frame.pack(fill="both", expand=True, padx=10, pady=(0, 10))
+        self.alerts_list_frame.grid_columnconfigure(0, weight=1)
+
+    def _create_statistics_section(self):
+        """Create the port usage statistics section."""
+        # Container frame for the statistics section (positioned in content container)
+        self.stats_frame = ctk.CTkFrame(self.content_container)
+        self.stats_frame.grid(row=0, column=1, sticky="nsew", padx=(5, 0))
+        self.stats_frame.grid_columnconfigure(0, weight=1)
+        self.stats_frame.grid_rowconfigure(1, weight=1)
+
+        # Section title
+        stats_title = ctk.CTkLabel(
+            self.stats_frame,
+            text="Port Usage by Process",
+            font=ctk.CTkFont(size=18, weight="bold"),
+        )
+        stats_title.grid(row=0, column=0, pady=(15, 10), sticky="w", padx=15)
+
+        # Scrollable frame for process list
+        self.process_list_frame = ctk.CTkScrollableFrame(
+            self.stats_frame,
+            height=250,
+        )
+        self.process_list_frame.grid(row=1, column=0, sticky="nsew", padx=10, pady=(0, 10))
+        # Configure the same columns as the header and data rows for proper alignment
+        self.process_list_frame.grid_columnconfigure(0, weight=5, minsize=80)  # Process name
+        self.process_list_frame.grid_columnconfigure(1, weight=2, minsize=60)   # Ports
+        self.process_list_frame.grid_columnconfigure(2, weight=3, minsize=80)   # Instances
+        self.process_list_frame.grid_columnconfigure(3, weight=3, minsize=190)  # Bar
+
+        # Placeholder for empty state
+        self.stats_empty_label = ctk.CTkLabel(
+            self.process_list_frame,
+            text="No port data available",
+            font=ctk.CTkFont(size=12),
+        )
+        self.stats_empty_label.grid(row=0, column=0, pady=20)
+
     def _create_stat_cards(self):
         """Create the statistics cards."""
-        # Total ports card
+        # Total ports card (clickable - navigates to port list with no filters)
         self.total_card = self._create_card(
-            self.cards_frame, "Total Ports", "0", "#2196F3", 0
+            self.cards_frame, "Total Ports", "0", "#2196F3", 0, clickable=True, risk_level="all"
         )
 
-        # Safe ports card
+        # Safe ports card (clickable)
         self.safe_card = self._create_card(
-            self.cards_frame, "Safe", "0", "#4CAF50", 1
+            self.cards_frame, "Safe", "0", "#4CAF50", 1, clickable=True, risk_level="safe"
         )
 
-        # Caution ports card
+        # Caution ports card (clickable)
         self.caution_card = self._create_card(
-            self.cards_frame, "Caution", "0", "#FF9800", 2
+            self.cards_frame, "Caution", "0", "#FF9800", 2, clickable=True, risk_level="caution"
         )
 
-        # Critical ports card
+        # Critical ports card (clickable)
         self.critical_card = self._create_card(
-            self.cards_frame, "Critical", "0", "#F44336", 3
+            self.cards_frame, "Critical", "0", "#F44336", 3, clickable=True, risk_level="critical"
         )
 
-    def _create_card(self, parent, title: str, value: str, color: str, column: int):
-        """Create a statistics card."""
+    def _create_card(self, parent, title: str, value: str, color: str, column: int, clickable: bool = False, risk_level: Optional[str] = None):
+        """Create a statistics card.
+
+        Args:
+            parent: Parent frame
+            title: Card title
+            value: Card value
+            color: Text color for value
+            column: Grid column position
+            clickable: Whether the card should be clickable
+            risk_level: Risk level if clickable ("safe", "caution", "critical")
+        """
         card = ctk.CTkFrame(parent, corner_radius=10)
         card.grid(row=0, column=column, padx=10, pady=10, sticky="nsew")
         card.grid_columnconfigure(0, weight=1)
@@ -147,17 +256,46 @@ class DashboardView(ctk.CTkFrame):
         )
         value_label.grid(row=1, column=0, pady=(5, 15))
 
+        # Make card clickable if specified
+        if clickable and risk_level:
+            card.configure(cursor="hand2")
+
+            # Add click handler to card and its children
+            def on_card_click(event, rl=risk_level):
+                if self.on_risk_card_click:
+                    self.on_risk_card_click(rl)
+
+            card.bind("<Button-1>", on_card_click)
+            title_label.bind("<Button-1>", on_card_click)
+            value_label.bind("<Button-1>", on_card_click)
+
+            # Add hover effects
+            original_fg = card.cget("fg_color")
+
+            def on_enter(event):
+                card.configure(fg_color="#404040")  # Slightly lighter on hover
+
+            def on_leave(event):
+                card.configure(fg_color=original_fg)
+
+            card.bind("<Enter>", on_enter)
+            card.bind("<Leave>", on_leave)
+            title_label.bind("<Enter>", on_enter)
+            title_label.bind("<Leave>", on_leave)
+            value_label.bind("<Enter>", on_enter)
+            value_label.bind("<Leave>", on_leave)
+
         return {"frame": card, "value_label": value_label}
 
     def _create_security_score_widget(self):
         """Create the prominent security score display widget."""
         # Security score container frame
         self.score_frame = ctk.CTkFrame(
-            self.header_frame,
+            self.cards_frame,
             corner_radius=15,
             fg_color="#2E7D32",  # Default green (good score)
         )
-        self.score_frame.grid(row=0, column=1, sticky="e", padx=(20, 0))
+        self.score_frame.grid(row=0, column=4, sticky="ew", padx=(20, 0))
 
         # Inner container for content
         score_inner = ctk.CTkFrame(self.score_frame, fg_color="transparent")
@@ -181,50 +319,67 @@ class DashboardView(ctk.CTkFrame):
         )
         self.score_grade_label.pack()
 
-        # Security Score title
+        # Bottom row: "Security Score" label + "?" tooltip button
+        score_bottom = ctk.CTkFrame(score_inner, fg_color="transparent")
+        score_bottom.pack()
+
         self.score_title_label = ctk.CTkLabel(
-            score_inner,
+            score_bottom,
             text="Security Score",
             font=ctk.CTkFont(size=11),
             text_color="#E8F5E9",  # Light green for subtitle
         )
-        self.score_title_label.pack()
+        self.score_title_label.pack(side="left")
 
-        # Help icon for tooltip (shows score explanation on hover/click)
-        self.score_help_btn = ctk.CTkButton(
-            self.score_frame,
+        # "?" button to show tooltip breakdown
+        self.score_info_btn = ctk.CTkLabel(
+            score_bottom,
             text="?",
-            width=24,
-            height=24,
-            corner_radius=12,
-            fg_color="transparent",
-            hover_color="#4CAF50",
-            text_color="white",
-            font=ctk.CTkFont(size=12, weight="bold"),
-            command=self._toggle_score_tooltip,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            text_color="#E8F5E9",
+            width=18,
+            cursor="hand2",
         )
-        self.score_help_btn.place(relx=1.0, rely=0, x=-8, y=8, anchor="ne")
+        self.score_info_btn.pack(side="left", padx=(4, 0))
+        self.score_info_btn.bind("<Enter>", self._show_score_tooltip)
+        self.score_info_btn.bind("<Leave>", self._schedule_hide_tooltip)
 
-        # Bind hover events for tooltip
-        self.score_frame.bind("<Enter>", self._show_score_tooltip)
-        self.score_frame.bind("<Leave>", self._schedule_hide_tooltip)
-        self.score_value_label.bind("<Enter>", self._show_score_tooltip)
-        self.score_grade_label.bind("<Enter>", self._show_score_tooltip)
+        # Bind click events to show the Improve Score dialog
+        self.score_frame.bind("<Button-1>", self._show_improve_score_dialog)
+        self.score_value_label.bind("<Button-1>", self._show_improve_score_dialog)
+        self.score_grade_label.bind("<Button-1>", self._show_improve_score_dialog)
+        self.score_title_label.bind("<Button-1>", self._show_improve_score_dialog)
+        self.score_frame.configure(cursor="hand2")
 
         # Tooltip frame (hidden by default)
         self.score_tooltip: Optional[ctk.CTkToplevel] = None
 
-    def _toggle_score_tooltip(self):
-        """Toggle the score breakdown tooltip visibility."""
-        if self.score_tooltip_visible:
-            self._hide_score_tooltip()
-        else:
-            self._show_score_tooltip(None)
-
     def _show_score_tooltip(self, event):
-        """Show the score breakdown tooltip."""
+        """Schedule tooltip to appear after a delay on hover over the ? button."""
+        # Don't show if the Improve Score dialog is open
+        if self.improve_dialog_open:
+            return
+
+        # Cancel any pending hide
+        if hasattr(self, '_tooltip_hide_id') and self._tooltip_hide_id:
+            self.after_cancel(self._tooltip_hide_id)
+            self._tooltip_hide_id = None
+
+        # Don't show if already visible
         if self.score_tooltip_visible:
             return
+
+        # Schedule the tooltip to appear after 350ms delay
+        if hasattr(self, '_tooltip_show_id') and self._tooltip_show_id:
+            self.after_cancel(self._tooltip_show_id)
+        self._tooltip_show_id = self.after(350, self._display_score_tooltip)
+
+    def _display_score_tooltip(self):
+        """Actually display the score breakdown tooltip."""
+        # Cancel any pending hide first
+        if hasattr(self, '_tooltip_hide_id') and self._tooltip_hide_id:
+            self.after_cancel(self._tooltip_hide_id)
+            self._tooltip_hide_id = None
 
         # Get the breakdown from the security score service
         if not self.security_score_service:
@@ -359,7 +514,13 @@ class DashboardView(ctk.CTkFrame):
         self.score_tooltip.bind("<Leave>", self._schedule_hide_tooltip)
 
     def _schedule_hide_tooltip(self, event):
-        """Schedule tooltip to be hidden after a short delay."""
+        """Schedule tooltip to be hidden after a delay when mouse leaves."""
+        # Cancel any pending show operation
+        if hasattr(self, '_tooltip_show_id') and self._tooltip_show_id:
+            self.after_cancel(self._tooltip_show_id)
+            self._tooltip_show_id = None
+
+        # Schedule the tooltip to hide after .2 seconds
         if hasattr(self, '_tooltip_hide_id') and self._tooltip_hide_id:
             self.after_cancel(self._tooltip_hide_id)
         self._tooltip_hide_id = self.after(200, self._hide_score_tooltip)
@@ -381,6 +542,70 @@ class DashboardView(ctk.CTkFrame):
         self.score_tooltip_visible = False
         if hasattr(self, '_tooltip_hide_id'):
             self._tooltip_hide_id = None
+
+    def _show_improve_score_dialog(self, event=None):
+        """Show the Improve Score dialog when the score widget is clicked."""
+        if self.improve_dialog_open:
+            return
+
+        self._hide_score_tooltip()
+
+        if not self.security_score_service:
+            return
+
+        breakdown = self.security_score_service.get_last_breakdown()
+        if not breakdown:
+            return
+
+        from ..components.dialogs import ImproveScoreDialog
+
+        self.improve_dialog_open = True
+        dialog = ImproveScoreDialog(
+            self.winfo_toplevel(),
+            breakdown=breakdown,
+            security_score_service=self.security_score_service,
+            on_fix_click=self._on_improve_score_fix,
+            on_close=self._on_improve_dialog_close,
+        )
+
+    def _on_improve_dialog_close(self):
+        """Reset flag when the Improve Score dialog is closed."""
+        self.improve_dialog_open = False
+
+    def _on_improve_score_fix(self, category_key: str):
+        """Handle fix button from the Improve Score dialog.
+
+        Args:
+            category_key: Category identifier like "suspicious", "critical", etc.
+        """
+        if category_key == "conflict":
+            if self.on_risk_card_click:
+                self.on_risk_card_click("conflicts")
+        elif category_key in ("suspicious", "high_port_count"):
+            if self.on_risk_card_click:
+                self.on_risk_card_click("all")
+        elif category_key == "critical":
+            if self.on_risk_card_click:
+                self.on_risk_card_click("critical")
+        elif category_key == "caution":
+            if self.on_risk_card_click:
+                self.on_risk_card_click("caution")
+        elif category_key == "anomaly":
+            self._dismiss_all_anomalies()
+
+    def _dismiss_all_anomalies(self):
+        """Dismiss all anomaly alerts and refresh."""
+        if self.anomaly_detector:
+            for anomaly in self.anomaly_detector.get_anomalies():
+                anomaly_type = anomaly.get("type", "unknown")
+                if anomaly_type == "new_process":
+                    alert_key = ("anomaly", anomaly.get("process"), anomaly.get("pid"))
+                elif anomaly_type == "port_spike":
+                    alert_key = ("anomaly", "spike", anomaly.get("current_count"))
+                else:
+                    alert_key = ("anomaly", anomaly_type, str(anomaly))
+                self.dismissed_alerts.add(alert_key)
+        self._refresh_alerts()
 
     def _update_security_score(self, ports: List[Dict[str, Any]], anomalies: List[Dict[str, Any]] = None):
         """Update the security score display.
@@ -420,76 +645,6 @@ class DashboardView(ctk.CTkFrame):
         self.score_frame.configure(fg_color=fg_color)
         self.score_title_label.configure(text_color=subtitle_color)
 
-    def _create_alerts_section(self):
-        """Create the suspicious ports alerts section."""
-        # Container frame for alerts (hidden when no alerts)
-        self.alerts_frame = ctk.CTkFrame(self, fg_color="#4A1A4E")  # Dark purple background
-        # Not gridded initially - will be shown when there are alerts
-
-        # Alerts header
-        self.alerts_header_frame = ctk.CTkFrame(self.alerts_frame, fg_color="transparent")
-        self.alerts_header_frame.pack(fill="x", padx=10, pady=(10, 5))
-
-        self.alerts_title = ctk.CTkLabel(
-            self.alerts_header_frame,
-            text="⚠️ Security Alerts",
-            font=ctk.CTkFont(size=16, weight="bold"),
-            text_color="#E1BEE7",  # Light purple
-        )
-        self.alerts_title.pack(side="left")
-
-        # Dismiss all button
-        self.dismiss_all_btn = ctk.CTkButton(
-            self.alerts_header_frame,
-            text="Dismiss All",
-            command=self._dismiss_all_alerts,
-            width=100,
-            height=28,
-            fg_color="#7B1FA2",
-            hover_color="#9C27B0",
-        )
-        self.dismiss_all_btn.pack(side="right", padx=5)
-
-        # Scrollable frame for alert items
-        self.alerts_list_frame = ctk.CTkScrollableFrame(
-            self.alerts_frame,
-            height=150,
-            fg_color="transparent",
-        )
-        self.alerts_list_frame.pack(fill="both", expand=True, padx=10, pady=(0, 10))
-        self.alerts_list_frame.grid_columnconfigure(0, weight=1)
-
-    def _create_statistics_section(self):
-        """Create the port usage statistics section."""
-        # Container frame for the statistics section
-        self.stats_frame = ctk.CTkFrame(self)
-        self.stats_frame.grid(row=3, column=0, sticky="nsew", padx=20, pady=10)
-        self.stats_frame.grid_columnconfigure(0, weight=1)
-        self.stats_frame.grid_rowconfigure(1, weight=1)
-
-        # Section title
-        stats_title = ctk.CTkLabel(
-            self.stats_frame,
-            text="Port Usage by Process",
-            font=ctk.CTkFont(size=18, weight="bold"),
-        )
-        stats_title.grid(row=0, column=0, pady=(15, 10), sticky="w", padx=15)
-
-        # Scrollable frame for process list
-        self.process_list_frame = ctk.CTkScrollableFrame(
-            self.stats_frame,
-            height=250,
-        )
-        self.process_list_frame.grid(row=1, column=0, sticky="nsew", padx=10, pady=(0, 10))
-        self.process_list_frame.grid_columnconfigure(0, weight=1)
-
-        # Placeholder for empty state
-        self.stats_empty_label = ctk.CTkLabel(
-            self.process_list_frame,
-            text="No port data available",
-            font=ctk.CTkFont(size=12),
-        )
-        self.stats_empty_label.grid(row=0, column=0, pady=20)
 
     def _update_statistics(self, ports: List[Dict[str, Any]]):
         """Update the port usage statistics display.
@@ -527,27 +682,13 @@ class DashboardView(ctk.CTkFrame):
         sorted_processes = process_counts.most_common()
         total_ports = len(ports)
 
-        # Create header row
-        header_frame = ctk.CTkFrame(self.process_list_frame, fg_color="transparent")
-        header_frame.grid(row=0, column=0, sticky="ew", pady=(0, 5))
-        header_frame.grid_columnconfigure(0, weight=3)  # Process name
-        header_frame.grid_columnconfigure(1, weight=1)  # Ports
-        header_frame.grid_columnconfigure(2, weight=1)  # Instances
-        header_frame.grid_columnconfigure(3, weight=2)  # Bar
+        # Create header row using dedicated method
+        self._create_process_table_header(self.process_list_frame)
 
-        for col, text in enumerate(["Process", "Ports", "Instances", "Usage"]):
-            ctk.CTkLabel(
-                header_frame,
-                text=text,
-                font=ctk.CTkFont(size=12, weight="bold"),
-                anchor="w",
-            ).grid(row=0, column=col, sticky="w", padx=5)
-
-        # Create rows for each process (show top 10)
-        max_display = 10
+        # Create rows for each process
         max_count = sorted_processes[0][1] if sorted_processes else 1
 
-        for i, (process_name, count) in enumerate(sorted_processes[:max_display]):
+        for i, (process_name, count) in enumerate(sorted_processes):
             self._create_process_row(
                 i + 1,  # Start at row 1 (after header)
                 process_name,
@@ -556,16 +697,6 @@ class DashboardView(ctk.CTkFrame):
                 max_count,
                 total_ports,
             )
-
-        # Show "and X more..." if there are more processes
-        remaining = len(sorted_processes) - max_display
-        if remaining > 0:
-            more_label = ctk.CTkLabel(
-                self.process_list_frame,
-                text=f"... and {remaining} more processes",
-                font=ctk.CTkFont(size=11),
-            )
-            more_label.grid(row=max_display + 1, column=0, pady=5, sticky="w", padx=10)
 
     def _create_process_row(
         self,
@@ -586,27 +717,20 @@ class DashboardView(ctk.CTkFrame):
             max_count: Maximum port count (for bar scaling)
             total_ports: Total number of ports (for percentage)
         """
-        row_frame = ctk.CTkFrame(self.process_list_frame, fg_color="transparent")
-        row_frame.grid(row=row_index, column=0, sticky="ew", pady=2)
-        row_frame.grid_columnconfigure(0, weight=3)  # Process name
-        row_frame.grid_columnconfigure(1, weight=1)  # Ports
-        row_frame.grid_columnconfigure(2, weight=1)  # Instances
-        row_frame.grid_columnconfigure(3, weight=2)  # Bar
-
         # Determine if this is a top process (for highlighting)
         is_top = row_index <= 3
         text_color = "#2196F3" if is_top else None
 
-        # Process name (clickable)
+        # Column 0: Process name (clickable)
         name_label = ctk.CTkLabel(
-            row_frame,
+            self.process_list_frame,
             text=process_name,
             font=ctk.CTkFont(size=12, weight="bold" if is_top else "normal"),
             text_color=text_color,
             cursor="hand2",
             anchor="w",
         )
-        name_label.grid(row=0, column=0, sticky="w", padx=5)
+        name_label.grid(row=row_index, column=0, sticky="w", padx=5, pady=2)
 
         # Bind click event for navigation
         if self.on_process_click:
@@ -622,28 +746,28 @@ class DashboardView(ctk.CTkFrame):
                 font=ctk.CTkFont(size=12, weight="bold" if is_top else "normal", underline=False)
             ))
 
-        # Port count
+        # Column 1: Port count
         count_label = ctk.CTkLabel(
-            row_frame,
+            self.process_list_frame,
             text=str(port_count),
             font=ctk.CTkFont(size=12),
             text_color=text_color,
-            anchor="w",
+            anchor="center",
         )
-        count_label.grid(row=0, column=1, sticky="w", padx=5)
+        count_label.grid(row=row_index, column=1, sticky="ew", padx=5, pady=2)
 
-        # Instance count (number of PIDs)
+        # Column 2: Instance count (number of PIDs)
         instance_label = ctk.CTkLabel(
-            row_frame,
+            self.process_list_frame,
             text=str(instance_count),
             font=ctk.CTkFont(size=12),
-            anchor="w",
+            anchor="center",
         )
-        instance_label.grid(row=0, column=2, sticky="w", padx=5)
+        instance_label.grid(row=row_index, column=2, sticky="ew", padx=5, pady=2)
 
-        # Visual bar showing relative usage
-        bar_container = ctk.CTkFrame(row_frame, fg_color="transparent", height=16)
-        bar_container.grid(row=0, column=3, sticky="ew", padx=5)
+        # Column 3: Visual bar showing relative usage
+        bar_container = ctk.CTkFrame(self.process_list_frame, fg_color="transparent", height=16)
+        bar_container.grid(row=row_index, column=3, sticky="ew", padx=5, pady=2)
         bar_container.grid_propagate(False)
 
         # Calculate bar width (percentage of max)
@@ -654,6 +778,87 @@ class DashboardView(ctk.CTkFrame):
         bar.pack(fill="x", pady=2)
         bar.set(percentage / 100)
         bar.configure(progress_color=bar_color)
+
+    def _create_process_table_header(self, parent_frame):
+        """Create the header row for the process table with resizable columns.
+
+        Args:
+            parent_frame: The frame to add the header to
+        """
+        headers = ["Process", "Ports", "Instances", "Usage"]
+        header_config = [
+            ("w", "ew"),      # Column 0: Process - left align, expanded
+            ("center", "ew"), # Column 1: Ports - center align, expanded
+            ("center", "ew"), # Column 2: Instances - center align, expanded
+            ("w", "ew"),     # Column 3: Usage - left align, expanded
+        ]
+
+        # Grid headers directly into parent frame
+        for col, (text, (anchor, sticky)) in enumerate(zip(headers, header_config)):
+            label = ctk.CTkLabel(
+                parent_frame,
+                text=text,
+                font=ctk.CTkFont(size=12, weight="bold"),
+                anchor=anchor,
+            )
+            label.grid(row=0, column=col, sticky=sticky, padx=5, pady=(0, 5))
+
+            # Add resize handle on right edge (except after last column)
+            if col < len(headers) - 1:
+                # Create a thin frame on the right edge for resize dragging
+                resize_handle = ctk.CTkFrame(
+                    parent_frame,
+                    width=3,
+                    height=20,
+                    fg_color="#666666",
+                    corner_radius=0
+                )
+                resize_handle.grid(row=0, column=col, sticky="e", padx=0, pady=0)
+                resize_handle.grid_propagate(False)
+
+                # Bind mouse events for column resizing
+                resize_handle.bind("<Enter>", lambda e, c=col: self._on_resize_enter(e, c))
+                resize_handle.bind("<Leave>", lambda e, c=col: self._on_resize_leave(e, c))
+                resize_handle.bind("<Button-1>", lambda e, c=col: self._on_divider_press(e, c))
+                resize_handle.bind("<B1-Motion>", lambda e, c=col: self._on_divider_drag(e, c))
+                resize_handle.bind("<ButtonRelease-1>", lambda e, c=col: self._on_divider_release(e, c))
+
+        return None
+
+    def _on_resize_enter(self, event, column):
+        """Change cursor when hovering over resize handle."""
+        event.widget.configure(cursor="sb_h_double_arrow")
+
+    def _on_resize_leave(self, event, column):
+        """Reset cursor when leaving resize handle."""
+        event.widget.configure(cursor="")
+
+    def _on_divider_press(self, event, column):
+        """Start column resize operation."""
+        self.resize_active = True
+        self.resize_column = column
+        self.resize_start_x = event.x_root
+
+    def _on_divider_drag(self, event, column):
+        """Handle column resize dragging."""
+        if not self.resize_active:
+            return
+
+        # Calculate the change in position
+        delta = event.x_root - self.resize_start_x
+
+        # Update the width of the current column
+        if delta != 0:
+            self.column_widths[column] = max(40, self.column_widths[column] + delta)
+            self.resize_start_x = event.x_root
+
+            # Apply the new width to the grid column
+            self.process_list_frame.grid_columnconfigure(column, minsize=self.column_widths[column])
+
+    def _on_divider_release(self, event, column):
+        """Finish column resize operation."""
+        self.resize_active = False
+        self.resize_column = None
 
     def refresh(self):
         """Refresh the dashboard data."""
@@ -776,10 +981,11 @@ class DashboardView(ctk.CTkFrame):
         # Hide alerts section if no alerts
         if total_alerts == 0:
             self.alerts_frame.grid_forget()
+            # Content container still visible, just alerts section hidden
             return
 
         # Show alerts section
-        self.alerts_frame.grid(row=2, column=0, sticky="ew", padx=20, pady=10)
+        self.alerts_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 5))
 
         # Update header with count
         alert_parts = []
@@ -814,6 +1020,45 @@ class DashboardView(ctk.CTkFrame):
             self._create_alert_item(row_index, port, alert_type="conflict")
             row_index += 1
 
+    def _make_alert_clickable(self, widgets: list, process_name: str, hover_color: str, original_bg: str):
+        """Make alert widgets clickable to navigate to the port list filtered by process.
+
+        Args:
+            widgets: List of widgets to bind click and hover events to
+            process_name: Process name to filter by in port list
+            hover_color: Background color on hover
+            original_bg: Original background color to restore on leave
+        """
+        if not self.on_process_click or not process_name or process_name == "Unknown":
+            return
+
+        # Find the item_frame (first CTkFrame in the list, which is the alert card)
+        item_frame = widgets[0] if widgets else None
+
+        def on_click(event, pn=process_name):
+            self.on_process_click(pn)
+
+        # Use a set to track whether the mouse is over any of the clickable widgets,
+        # so moving between child widgets doesn't flicker the hover state.
+        hover_refs = [0]  # Use list for mutability in closures
+
+        def on_enter(event):
+            hover_refs[0] += 1
+            if item_frame and hover_refs[0] == 1:
+                item_frame.configure(fg_color=hover_color)
+
+        def on_leave(event):
+            hover_refs[0] -= 1
+            if item_frame and hover_refs[0] <= 0:
+                hover_refs[0] = 0
+                item_frame.configure(fg_color=original_bg)
+
+        for widget in widgets:
+            widget.configure(cursor="hand2")
+            widget.bind("<Button-1>", on_click)
+            widget.bind("<Enter>", on_enter)
+            widget.bind("<Leave>", on_leave)
+
     def _create_alert_item(self, index: int, port: Dict[str, Any], alert_type: str = "suspicious"):
         """Create an individual alert item.
 
@@ -826,14 +1071,32 @@ class DashboardView(ctk.CTkFrame):
         process = port.get("process", "Unknown")
         pid = port.get("pid", 0)
 
+        # Extra info for conflicts
+        conflict_info = None
+        explanation = ""
+        suggestion = ""
+        severity = ""
+
         # Different colors for different alert types
         if alert_type == "conflict":
-            bg_color = "#880E4F"  # Dark pink for conflicts
-            text_color = "#FCE4EC"
-            reason_color = "#F48FB1"
-            hover_color = "#AD1457"
             conflict_info = self.classifier.get_conflict_info(port)
             reason = conflict_info.get("message", "Port conflict detected") if conflict_info else "Port conflict"
+            severity = conflict_info.get("severity", "low") if conflict_info else "low"
+            explanation = conflict_info.get("explanation", "") if conflict_info else ""
+            suggestion = conflict_info.get("suggestion", "") if conflict_info else ""
+
+            # Color scheme based on severity
+            if severity == "high":
+                bg_color = "#880E4F"  # Dark pink for high severity
+                hover_color = "#AD1457"
+            elif severity == "medium":
+                bg_color = "#4A148C"  # Deep purple for medium
+                hover_color = "#6A1B9A"
+            else:
+                bg_color = "#1A237E"  # Dark blue for low severity
+                hover_color = "#283593"
+            text_color = "#FCE4EC"
+            reason_color = "#F48FB1"
             icon = "!"
         else:
             bg_color = "#6A1B9A"  # Purple for suspicious
@@ -859,13 +1122,18 @@ class DashboardView(ctk.CTkFrame):
 
         # Alert content frame
         content_frame = ctk.CTkFrame(item_frame, fg_color="transparent")
-        content_frame.grid(row=0, column=1, sticky="ew", padx=5, pady=5)
+        content_frame.grid(row=0, column=1, sticky="nsew", padx=5, pady=5)
         content_frame.grid_columnconfigure(0, weight=1)
 
-        # Port and process info
+        # Track labels that need dynamic wraplength
+        wrap_labels = []
+
+        # Port and process info with severity badge for conflicts
         title_text = f"Port {port_num} - {process} (PID: {pid})"
         if alert_type == "conflict":
-            title_text = f"[CONFLICT] {title_text}"
+            severity_labels = {"high": "ACTION NEEDED", "medium": "MONITOR", "low": "INFO"}
+            severity_tag = severity_labels.get(severity, "INFO")
+            title_text = f"[{severity_tag}] {title_text}"
 
         title_label = ctk.CTkLabel(
             content_frame,
@@ -873,8 +1141,10 @@ class DashboardView(ctk.CTkFrame):
             font=ctk.CTkFont(size=13, weight="bold"),
             text_color=text_color,
             anchor="w",
+            wraplength=1,
         )
-        title_label.grid(row=0, column=0, sticky="w")
+        title_label.grid(row=0, column=0, sticky="ew")
+        wrap_labels.append(title_label)
 
         # Reason
         if reason:
@@ -884,22 +1154,110 @@ class DashboardView(ctk.CTkFrame):
                 font=ctk.CTkFont(size=11),
                 text_color=reason_color,
                 anchor="w",
-                wraplength=600,
+                wraplength=1,
             )
-            reason_label.grid(row=1, column=0, sticky="w")
+            reason_label.grid(row=1, column=0, sticky="ew")
+            wrap_labels.append(reason_label)
+
+        # Explanation (for conflicts - helps user understand what this means)
+        row_idx = 2
+        if explanation:
+            explanation_label = ctk.CTkLabel(
+                content_frame,
+                text=explanation,
+                font=ctk.CTkFont(size=10),
+                text_color="#B0BEC5",
+                anchor="w",
+                wraplength=1,
+                justify="left",
+            )
+            explanation_label.grid(row=row_idx, column=0, sticky="ew", pady=(2, 0))
+            wrap_labels.append(explanation_label)
+            row_idx += 1
+
+        # Suggestion (for conflicts - tells user what to do)
+        if suggestion:
+            suggestion_label = ctk.CTkLabel(
+                content_frame,
+                text=f"Suggestion: {suggestion}",
+                font=ctk.CTkFont(size=10, slant="italic"),
+                text_color="#80CBC4",
+                anchor="w",
+                wraplength=1,
+                justify="left",
+            )
+            suggestion_label.grid(row=row_idx, column=0, sticky="ew", pady=(2, 0))
+            wrap_labels.append(suggestion_label)
+            row_idx += 1
+
+        # Score improvement hint
+        if self.security_score_service:
+            improvement = self.security_score_service.estimate_improvement(alert_type)
+            if improvement > 0:
+                hint_label = ctk.CTkLabel(
+                    content_frame,
+                    text=f"Resolving this could improve your score by +{improvement} points",
+                    font=ctk.CTkFont(size=9),
+                    text_color="#4CAF50",
+                    anchor="w",
+                    wraplength=1,
+                )
+                hint_label.grid(row=row_idx, column=0, sticky="ew", pady=(3, 0))
+                wrap_labels.append(hint_label)
+
+        # Dynamically adjust wraplength when the content frame resizes
+        def _update_wraplength(event, labels=wrap_labels):
+            new_width = event.width - 10  # Small margin
+            if new_width > 20:
+                for lbl in labels:
+                    try:
+                        lbl.configure(wraplength=new_width)
+                    except Exception:
+                        pass
+
+        content_frame.bind("<Configure>", _update_wraplength)
+
+        # Buttons frame
+        btn_frame = ctk.CTkFrame(item_frame, fg_color="transparent")
+        btn_frame.grid(row=0, column=2, padx=5, pady=10)
+
+        # Resolve/View button
+        is_time_wait = port.get("has_time_wait", False) and alert_type == "conflict"
+        resolve_text = "View" if is_time_wait else "Resolve"
+        if self.on_resolve_click:
+            resolve_btn = ctk.CTkButton(
+                btn_frame,
+                text=resolve_text,
+                command=lambda pn=port_num, p=pid: self.on_resolve_click(pn, p),
+                width=60,
+                height=24,
+                font=ctk.CTkFont(size=10),
+                fg_color="transparent",
+                border_width=1,
+                text_color=text_color,
+                border_color=text_color,
+                hover_color=hover_color,
+            )
+            resolve_btn.grid(row=0, column=0, padx=2)
 
         # Dismiss button
         dismiss_btn = ctk.CTkButton(
-            item_frame,
+            btn_frame,
             text="✕",
             command=lambda p=port, t=alert_type: self._dismiss_alert(p, t),
             width=30,
-            height=30,
+            height=24,
             fg_color="transparent",
             hover_color=hover_color,
             text_color=text_color,
         )
-        dismiss_btn.grid(row=0, column=2, padx=10, pady=10)
+        dismiss_btn.grid(row=0, column=1, padx=2)
+
+        # Make alert clickable to navigate to port list filtered by process
+        self._make_alert_clickable(
+            [item_frame, icon_label, content_frame] + wrap_labels,
+            process, hover_color, bg_color,
+        )
 
     def _create_vulnerability_alert_item(self, index: int, port: Dict[str, Any]):
         """Create an alert item for a vulnerability.
@@ -951,8 +1309,11 @@ class DashboardView(ctk.CTkFrame):
 
         # Alert content frame
         content_frame = ctk.CTkFrame(item_frame, fg_color="transparent")
-        content_frame.grid(row=0, column=1, sticky="ew", padx=5, pady=5)
+        content_frame.grid(row=0, column=1, sticky="nsew", padx=5, pady=5)
         content_frame.grid_columnconfigure(0, weight=1)
+
+        # Track labels that need dynamic wraplength
+        wrap_labels = []
 
         # Title with CVE ID and severity
         title_text = f"[VULNERABILITY] {cve_id} - {severity.upper()} (CVSS: {cvss})"
@@ -962,8 +1323,10 @@ class DashboardView(ctk.CTkFrame):
             font=ctk.CTkFont(size=13, weight="bold"),
             text_color=text_color,
             anchor="w",
+            wraplength=1,
         )
-        title_label.grid(row=0, column=0, sticky="w")
+        title_label.grid(row=0, column=0, sticky="ew")
+        wrap_labels.append(title_label)
 
         # Port/Process info
         port_info_label = ctk.CTkLabel(
@@ -972,8 +1335,10 @@ class DashboardView(ctk.CTkFrame):
             font=ctk.CTkFont(size=11),
             text_color=detail_color,
             anchor="w",
+            wraplength=1,
         )
-        port_info_label.grid(row=1, column=0, sticky="w")
+        port_info_label.grid(row=1, column=0, sticky="ew")
+        wrap_labels.append(port_info_label)
 
         # Description
         if description:
@@ -983,20 +1348,52 @@ class DashboardView(ctk.CTkFrame):
                 font=ctk.CTkFont(size=10),
                 text_color=detail_color,
                 anchor="w",
-                wraplength=500,
+                wraplength=1,
             )
-            desc_label.grid(row=2, column=0, sticky="w", pady=(2, 0))
+            desc_label.grid(row=2, column=0, sticky="ew", pady=(2, 0))
+            wrap_labels.append(desc_label)
 
         # Remediation hint
+        vuln_row_idx = 3
         if remediation:
             rem_label = ctk.CTkLabel(
                 content_frame,
-                text=f"Fix: {remediation[:60]}..." if len(remediation) > 60 else f"Fix: {remediation}",
+                text=f"Fix: {remediation}",
                 font=ctk.CTkFont(size=10),
                 text_color=text_color,
                 anchor="w",
+                wraplength=1,
             )
-            rem_label.grid(row=3, column=0, sticky="w", pady=(2, 0))
+            rem_label.grid(row=vuln_row_idx, column=0, sticky="ew", pady=(2, 0))
+            wrap_labels.append(rem_label)
+            vuln_row_idx += 1
+
+        # Score improvement hint
+        if self.security_score_service:
+            improvement = self.security_score_service.estimate_improvement("suspicious")
+            if improvement > 0:
+                hint_label = ctk.CTkLabel(
+                    content_frame,
+                    text=f"Resolving this could improve your score by +{improvement} points",
+                    font=ctk.CTkFont(size=9),
+                    text_color="#4CAF50",
+                    anchor="w",
+                    wraplength=1,
+                )
+                hint_label.grid(row=vuln_row_idx, column=0, sticky="ew", pady=(3, 0))
+                wrap_labels.append(hint_label)
+
+        # Dynamically adjust wraplength when the content frame resizes
+        def _update_wraplength(event, labels=wrap_labels):
+            new_width = event.width - 10
+            if new_width > 20:
+                for lbl in labels:
+                    try:
+                        lbl.configure(wraplength=new_width)
+                    except Exception:
+                        pass
+
+        content_frame.bind("<Configure>", _update_wraplength)
 
         # Buttons frame
         btn_frame = ctk.CTkFrame(item_frame, fg_color="transparent")
@@ -1018,6 +1415,23 @@ class DashboardView(ctk.CTkFrame):
         )
         details_btn.grid(row=0, column=0, padx=2)
 
+        # Resolve button
+        if self.on_resolve_click:
+            resolve_btn = ctk.CTkButton(
+                btn_frame,
+                text="Resolve",
+                command=lambda pn=port_num, p=pid: self.on_resolve_click(pn, p),
+                width=60,
+                height=24,
+                font=ctk.CTkFont(size=10),
+                fg_color="transparent",
+                border_width=1,
+                text_color=text_color,
+                border_color=text_color,
+                hover_color=hover_color,
+            )
+            resolve_btn.grid(row=0, column=1, padx=2)
+
         # Dismiss button
         dismiss_btn = ctk.CTkButton(
             btn_frame,
@@ -1029,7 +1443,13 @@ class DashboardView(ctk.CTkFrame):
             hover_color=hover_color,
             text_color=text_color,
         )
-        dismiss_btn.grid(row=0, column=1, padx=2)
+        dismiss_btn.grid(row=0, column=2, padx=2)
+
+        # Make alert clickable to navigate to port list filtered by process
+        self._make_alert_clickable(
+            [item_frame, icon_label, content_frame] + wrap_labels,
+            process, hover_color, bg_color,
+        )
 
     def _show_vulnerability_details(self, port: Dict[str, Any], vulnerability_info: Dict[str, Any]):
         """Show vulnerability details dialog.
@@ -1116,8 +1536,11 @@ class DashboardView(ctk.CTkFrame):
 
         # Alert content frame
         content_frame = ctk.CTkFrame(item_frame, fg_color="transparent")
-        content_frame.grid(row=0, column=1, sticky="ew", padx=5, pady=5)
+        content_frame.grid(row=0, column=1, sticky="nsew", padx=5, pady=5)
         content_frame.grid_columnconfigure(0, weight=1)
+
+        # Track labels that need dynamic wraplength
+        wrap_labels = []
 
         # Title based on anomaly type
         if anomaly_type == "new_process":
@@ -1134,10 +1557,13 @@ class DashboardView(ctk.CTkFrame):
             font=ctk.CTkFont(size=13, weight="bold"),
             text_color=text_color,
             anchor="w",
+            wraplength=1,
         )
-        title_label.grid(row=0, column=0, sticky="w")
+        title_label.grid(row=0, column=0, sticky="ew")
+        wrap_labels.append(title_label)
 
         # Message
+        anomaly_row_idx = 1
         if message:
             message_label = ctk.CTkLabel(
                 content_frame,
@@ -1145,22 +1571,82 @@ class DashboardView(ctk.CTkFrame):
                 font=ctk.CTkFont(size=11),
                 text_color=reason_color,
                 anchor="w",
-                wraplength=600,
+                wraplength=1,
             )
-            message_label.grid(row=1, column=0, sticky="w")
+            message_label.grid(row=anomaly_row_idx, column=0, sticky="ew")
+            wrap_labels.append(message_label)
+            anomaly_row_idx += 1
+
+        # Score improvement hint
+        if self.security_score_service:
+            improvement = self.security_score_service.estimate_improvement("anomaly")
+            if improvement > 0:
+                hint_label = ctk.CTkLabel(
+                    content_frame,
+                    text=f"Resolving this could improve your score by +{improvement} points",
+                    font=ctk.CTkFont(size=9),
+                    text_color="#4CAF50",
+                    anchor="w",
+                    wraplength=1,
+                )
+                hint_label.grid(row=anomaly_row_idx, column=0, sticky="ew", pady=(3, 0))
+                wrap_labels.append(hint_label)
+
+        # Dynamically adjust wraplength when the content frame resizes
+        def _update_wraplength(event, labels=wrap_labels):
+            new_width = event.width - 10
+            if new_width > 20:
+                for lbl in labels:
+                    try:
+                        lbl.configure(wraplength=new_width)
+                    except Exception:
+                        pass
+
+        content_frame.bind("<Configure>", _update_wraplength)
+
+        # Buttons frame
+        anomaly_port = anomaly.get("port")
+        anomaly_pid = anomaly.get("pid")
+        btn_frame = ctk.CTkFrame(item_frame, fg_color="transparent")
+        btn_frame.grid(row=0, column=2, padx=5, pady=10)
+
+        # Resolve button (only if anomaly has port+pid data)
+        if anomaly_port and anomaly_pid and self.on_resolve_click:
+            resolve_btn = ctk.CTkButton(
+                btn_frame,
+                text="Resolve",
+                command=lambda pn=anomaly_port, p=anomaly_pid: self.on_resolve_click(pn, p),
+                width=60,
+                height=24,
+                font=ctk.CTkFont(size=10),
+                fg_color="transparent",
+                border_width=1,
+                text_color=text_color,
+                border_color=text_color,
+                hover_color=hover_color,
+            )
+            resolve_btn.grid(row=0, column=0, padx=2)
 
         # Dismiss button
         dismiss_btn = ctk.CTkButton(
-            item_frame,
+            btn_frame,
             text="✕",
             command=lambda a=anomaly: self._dismiss_anomaly_alert(a),
             width=30,
-            height=30,
+            height=24,
             fg_color="transparent",
             hover_color=hover_color,
             text_color=text_color,
         )
-        dismiss_btn.grid(row=0, column=2, padx=10, pady=10)
+        dismiss_btn.grid(row=0, column=1, padx=2)
+
+        # Make alert clickable to navigate to port list filtered by process (if available)
+        anomaly_process = anomaly.get("process", "")
+        if anomaly_process:
+            self._make_alert_clickable(
+                [item_frame, icon_label, content_frame] + wrap_labels,
+                anomaly_process, hover_color, bg_color,
+            )
 
     def _dismiss_anomaly_alert(self, anomaly: Dict[str, Any]):
         """Dismiss an anomaly alert.
@@ -1227,7 +1713,7 @@ class DashboardView(ctk.CTkFrame):
 
     def _show_loading(self):
         """Show loading indicator."""
-        self.loading_label.grid(row=4, column=0, pady=10)
+        self.loading_label.grid(row=3, column=0, columnspan=2, pady=10)
 
     def _hide_loading(self):
         """Hide loading indicator."""
@@ -1257,7 +1743,7 @@ class DashboardView(ctk.CTkFrame):
             self.retry_btn.grid(row=0, column=1, padx=10, pady=5)
 
         self.error_label.configure(text=message)
-        self.error_frame.grid(row=5, column=0, sticky="ew", padx=20, pady=10)
+        self.error_frame.grid(row=4, column=0, columnspan=2, sticky="ew", padx=20, pady=10)
 
     def _hide_error(self):
         """Hide error message."""

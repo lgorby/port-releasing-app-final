@@ -35,10 +35,40 @@ class FavoritePort:
         )
 
 
+@dataclass
+class FavoriteCategory:
+    """A favorited category entry (e.g., risk levels)."""
+    category_type: str  # Type of category (e.g., "risk_level")
+    category_id: str  # ID of the category (e.g., "safe", "caution", "critical")
+    name: str  # Display name
+    is_default: bool = False  # Whether this is a default non-removable category
+    added_at: str = field(default_factory=lambda: datetime.now().isoformat())
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "FavoriteCategory":
+        """Create from dictionary."""
+        return cls(
+            category_type=data["category_type"],
+            category_id=data["category_id"],
+            name=data["name"],
+            is_default=data.get("is_default", False),
+            added_at=data.get("added_at", datetime.now().isoformat()),
+        )
+
+
 class FavoritesService:
     """Service for managing favorite ports with persistent storage."""
 
     FAVORITES_FILE = ".port_favorites.json"
+    DEFAULT_CATEGORIES = [
+        {"category_id": "safe", "name": "Safe"},
+        {"category_id": "caution", "name": "Caution"},
+        {"category_id": "critical", "name": "Critical"},
+    ]
 
     def __init__(self, storage_path: Optional[str] = None):
         """Initialize the favorites service.
@@ -50,7 +80,9 @@ class FavoritesService:
         self.storage_path = storage_path or os.getcwd()
         self.favorites_file = os.path.join(self.storage_path, self.FAVORITES_FILE)
         self.favorites: Dict[int, FavoritePort] = {}  # port -> FavoritePort
+        self.favorite_categories: Dict[str, FavoriteCategory] = {}  # category_id -> FavoriteCategory
         self._load()
+        self._ensure_default_categories()
 
     def _load(self):
         """Load favorites from file."""
@@ -61,21 +93,40 @@ class FavoritesService:
                     for port_data in data.get("favorites", []):
                         fav = FavoritePort.from_dict(port_data)
                         self.favorites[fav.port] = fav
+                    for category_data in data.get("categories", []):
+                        cat = FavoriteCategory.from_dict(category_data)
+                        self.favorite_categories[cat.category_id] = cat
             except (json.JSONDecodeError, IOError):
                 # Start fresh if file is corrupted
                 self.favorites = {}
+                self.favorite_categories = {}
 
     def _save(self):
         """Save favorites to file."""
         try:
             data = {
                 "favorites": [fav.to_dict() for fav in self.favorites.values()],
+                "categories": [cat.to_dict() for cat in self.favorite_categories.values()],
                 "updated_at": datetime.now().isoformat(),
             }
             with open(self.favorites_file, "w") as f:
                 json.dump(data, f, indent=2)
         except IOError:
             pass  # Silently fail on write errors
+
+    def _ensure_default_categories(self):
+        """Ensure default risk level categories exist."""
+        for cat_def in self.DEFAULT_CATEGORIES:
+            cat_id = cat_def["category_id"]
+            if cat_id not in self.favorite_categories:
+                cat = FavoriteCategory(
+                    category_type="risk_level",
+                    category_id=cat_id,
+                    name=cat_def["name"],
+                    is_default=True,
+                )
+                self.favorite_categories[cat_id] = cat
+        self._save()
 
     def add_favorite(self, port: int, notes: str = "", protocol: Optional[str] = None) -> FavoritePort:
         """Add a port to favorites.
@@ -161,6 +212,45 @@ class FavoritesService:
             Set of port numbers that are favorites
         """
         return set(self.favorites.keys())
+
+    def get_all_favorite_categories(self) -> List[FavoriteCategory]:
+        """Get all favorite categories (risk levels, etc.).
+
+        Returns:
+            List of all FavoriteCategory entries
+        """
+        return sorted(self.favorite_categories.values(), key=lambda c: c.name)
+
+    def is_category_default(self, category_id: str) -> bool:
+        """Check if a category is a default non-removable category.
+
+        Args:
+            category_id: ID of the category
+
+        Returns:
+            True if category is default, False otherwise
+        """
+        cat = self.favorite_categories.get(category_id)
+        return cat.is_default if cat else False
+
+    def remove_favorite_category(self, category_id: str) -> bool:
+        """Remove a favorite category (only if not default).
+
+        Args:
+            category_id: ID of the category to remove
+
+        Returns:
+            True if removed, False if it's default or doesn't exist
+        """
+        if category_id in self.favorite_categories:
+            cat = self.favorite_categories[category_id]
+            # Prevent removal of default categories
+            if cat.is_default:
+                return False
+            del self.favorite_categories[category_id]
+            self._save()
+            return True
+        return False
 
     def update_notes(self, port: int, notes: str) -> bool:
         """Update notes for a favorite port.

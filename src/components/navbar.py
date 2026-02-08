@@ -16,6 +16,7 @@ class NavigationBar(ctk.CTkFrame):
         on_port_list_click: Optional[Callable[[], None]] = None,
         on_theme_toggle: Optional[Callable[[], None]] = None,
         on_refresh: Optional[Callable[[], None]] = None,
+        on_help: Optional[Callable[[], None]] = None,
         **kwargs
     ):
         """Initialize the navigation bar."""
@@ -25,6 +26,7 @@ class NavigationBar(ctk.CTkFrame):
         self.on_port_list_click = on_port_list_click
         self.on_theme_toggle = on_theme_toggle
         self.on_refresh = on_refresh
+        self.on_help = on_help
 
         self.active_view: str = "dashboard"
 
@@ -84,6 +86,15 @@ class NavigationBar(ctk.CTkFrame):
         )
         self.refresh_btn.grid(row=0, column=1, padx=5)
 
+        # Help button (keyboard shortcuts)
+        self.help_btn = ctk.CTkButton(
+            controls_frame,
+            text="? Help",
+            command=self._on_help,
+            width=70,
+        )
+        self.help_btn.grid(row=0, column=2, padx=5)
+
     def set_active(self, view: str):
         """Set the active view button."""
         self.active_view = view
@@ -115,6 +126,11 @@ class NavigationBar(ctk.CTkFrame):
         """Handle refresh click."""
         if self.on_refresh:
             self.on_refresh()
+
+    def _on_help(self):
+        """Handle help button click."""
+        if self.on_help:
+            self.on_help()
 
     def set_loading(self, loading: bool):
         """Set the loading state of the refresh button."""
