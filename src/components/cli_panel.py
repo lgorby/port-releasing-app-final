@@ -37,6 +37,8 @@ class CLIPanel(ctk.CTkFrame):
     ):
         """Initialize the CLI panel."""
         super().__init__(parent, width=width, **kwargs)
+        # Keep the width we were given: a long command must not widen the panel and squeeze the Port List
+        self.grid_propagate(False)
 
         self.panel_width = width
         self.on_copy = on_copy

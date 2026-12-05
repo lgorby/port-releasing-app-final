@@ -3,7 +3,7 @@ Dashboard View - Displays port statistics and summary information.
 """
 
 import customtkinter as ctk
-from typing import TYPE_CHECKING, Optional, Callable, List, Dict, Any
+from typing import TYPE_CHECKING, Optional, Callable, List, Dict, Any, Tuple
 from collections import Counter
 
 if TYPE_CHECKING:
@@ -12,6 +12,14 @@ if TYPE_CHECKING:
     from ..services.anomaly_detector import AnomalyDetector
     from ..services.security_score import SecurityScore
     from ..services.vulnerability_db import VulnerabilityDatabase
+
+
+USAGE_TOP_N = 6  # The usage list shows this many programs
+
+
+def split_top_programs(ranked: List[Tuple[str, int]], limit: int = USAGE_TOP_N) -> Tuple[List[Tuple[str, int]], int]:
+    """Split a list of (program, count) pairs, already sorted, into the shown part and the number left out."""
+    return ranked[:limit], max(0, len(ranked) - limit)
 
 
 def critical_summary_title(count: int) -> str:
@@ -691,10 +699,11 @@ class DashboardView(ctk.CTkFrame):
         # Create header row using dedicated method
         self._create_process_table_header(self.process_list_frame)
 
-        # Create rows for each process
+        # Create rows for the top programs; the rest are counted in one line below them
         max_count = sorted_processes[0][1] if sorted_processes else 1
+        shown, left_out = split_top_programs(sorted_processes)
 
-        for i, (process_name, count) in enumerate(sorted_processes):
+        for i, (process_name, count) in enumerate(shown):
             self._create_process_row(
                 i + 1,  # Start at row 1 (after header)
                 process_name,
@@ -703,6 +712,15 @@ class DashboardView(ctk.CTkFrame):
                 max_count,
                 total_ports,
             )
+
+        if left_out:
+            ctk.CTkLabel(
+                self.process_list_frame,
+                text=f"and {left_out} more program{'' if left_out == 1 else 's'}",
+                font=ctk.CTkFont(size=12),
+                text_color="#8B93A1",
+                anchor="w",
+            ).grid(row=len(shown) + 1, column=0, columnspan=4, sticky="w", padx=5, pady=(8, 0))
 
     def _create_process_row(
         self,

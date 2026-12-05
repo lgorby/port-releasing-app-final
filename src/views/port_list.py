@@ -490,7 +490,8 @@ class PortListView(ctk.CTkFrame):
         )
         self.release_btn.pack(fill="x", padx=14, pady=(0, 6))
 
-        # "More" opens a small menu; Force Kill is its only item (it is never a visible red button)
+        # "More" opens a small menu. Force Kill is only offered for Critical ports; it is never a visible red button.
+        # The menu items are set in _show_more_menu, because they depend on the selected port.
         self.more_btn = ctk.CTkButton(
             self.detail_frame,
             text="More...",
@@ -501,13 +502,18 @@ class PortListView(ctk.CTkFrame):
         )
         self.more_btn.pack(fill="x", padx=14, pady=(0, 14))
         self.more_menu = tk.Menu(self, tearoff=0)
-        self.more_menu.add_command(label="Force kill this port...", command=self._on_force_kill_click)
         self._update_detail_panel()
 
     def _show_more_menu(self):
         """Open the More menu under its button."""
         if not self.selected_port:
             return
+        # Force Kill is only offered for Critical ports; other ports get a note instead
+        self.more_menu.delete(0, "end")
+        if self._risk_level(self.selected_port) == "critical":
+            self.more_menu.add_command(label="Force kill this port...", command=self._on_force_kill_click)
+        else:
+            self.more_menu.add_command(label="No extra actions for this port", state="disabled")
         x = self.more_btn.winfo_rootx()
         y = self.more_btn.winfo_rooty() + self.more_btn.winfo_height()
         try:
