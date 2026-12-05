@@ -96,8 +96,10 @@ class PortReleaser:
         self, pid: int, process_name: str
     ) -> Tuple[bool, str, str]:
         """Alternative 3: OS-specific aggressive method."""
+        # Windows: stop only this one process. Never by image name (/IM), which would
+        # also stop every other process with the same name (for example every svchost.exe).
         if self.os_type == "windows":
-            cmd = f"taskkill /F /IM {process_name}"
+            cmd = f"taskkill /F /PID {pid}"
         else:
             # Try fuser as last resort
             cmd = f"fuser -k {pid}/tcp"
