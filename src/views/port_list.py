@@ -5,7 +5,13 @@ Port List View - Displays detailed list of all active ports.
 import customtkinter as ctk
 from typing import TYPE_CHECKING, Callable, Optional, List, Dict, Any
 
-from ..services.owner_resolver import OWNER_SERVICE, owner_column_text, owner_tooltip_text
+from ..services.owner_resolver import (
+    OWNER_FILTERS,
+    OWNER_SERVICE,
+    matches_owner_filter,
+    owner_column_text,
+    owner_tooltip_text,
+)
 
 if TYPE_CHECKING:
     from ..services.port_scanner import PortScanner
@@ -228,6 +234,24 @@ class PortListView(ctk.CTkFrame):
             height=28,
         )
         self.manage_categories_btn.grid(row=1, column=7, padx=5, pady=5)
+
+        # Owner filter (Row 1, Column 8): apps, Windows services, device software, external drives
+        owner_filter_frame = ctk.CTkFrame(self.filter_frame, fg_color="transparent")
+        owner_filter_frame.grid(row=1, column=8, padx=(0, 5), pady=5, sticky="w")
+        ctk.CTkLabel(
+            owner_filter_frame,
+            text="Owner:",
+            font=ctk.CTkFont(size=10),
+        ).grid(row=0, column=0, padx=(5, 2), sticky="e")
+        self.owner_filter_var = ctk.StringVar(value=OWNER_FILTERS[0])
+        self.owner_filter_menu = ctk.CTkOptionMenu(
+            owner_filter_frame,
+            values=OWNER_FILTERS,
+            variable=self.owner_filter_var,
+            command=self._on_filter_change,
+            width=170,
+        )
+        self.owner_filter_menu.grid(row=0, column=1, sticky="w")
 
         # Spacer - Row 1, Column 9 (expands to fill space)
         spacer_row1 = ctk.CTkFrame(self.filter_frame, fg_color="transparent", height=1)
@@ -698,6 +722,7 @@ class PortListView(ctk.CTkFrame):
         category_filter = self.category_var.get()
         favorites_filter = self.favorites_filter_var.get()
         risk_filter = self.risk_level_var.get()
+        owner_filter = self.owner_filter_var.get()
 
         # Get favorite port numbers for filtering
         favorite_ports = set()
@@ -785,17 +810,24 @@ class PortListView(ctk.CTkFrame):
                     # If classification fails, skip this port
                     continue
 
-            # Search filter (searches port number, process name, and process path)
+            # Owner filter (apps, Windows services, device software, external drives)
+            if not matches_owner_filter(port.get("owner"), owner_filter):
+                continue
+
+            # Search filter (searches port number, process name, process path, owner and maker)
             if search_text:
                 port_str = str(port.get("port", ""))
                 process = port.get("process", "").lower()
                 # Normalize path for search (handle both forward and backslashes)
                 process_path = port.get("process_path", "").lower().replace("\\", "/")
                 search_normalized = search_text.replace("\\", "/")
+                owner = port.get("owner")
+                owner_text = f"{owner_column_text(owner)} {owner.maker}".lower() if owner else ""
 
                 if (search_normalized not in port_str and
                     search_normalized not in process and
-                    search_normalized not in process_path):
+                    search_normalized not in process_path and
+                    search_normalized not in owner_text):
                     continue
 
             self.filtered_ports.append(port)
@@ -2358,6 +2390,7 @@ class PortListView(ctk.CTkFrame):
         self.time_filter_var.set("All time")
         self.category_var.set("All Categories")
         self.favorites_filter_var.set("All Ports")
+        self.owner_filter_var.set(OWNER_FILTERS[0])
         self._apply_filters()
 
     def select_port(self, port_num: int, pid: int):
@@ -2376,6 +2409,7 @@ class PortListView(ctk.CTkFrame):
         self.category_var.set("All Categories")
         self.favorites_filter_var.set("All Ports")
         self.risk_level_var.set("All Risks")
+        self.owner_filter_var.set(OWNER_FILTERS[0])
         self._apply_filters()
 
         for i, port in enumerate(self.filtered_ports):
