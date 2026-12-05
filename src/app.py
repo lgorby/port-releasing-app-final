@@ -33,7 +33,7 @@ class PortManagerApp:
         # Create main window
         self.root = ctk.CTk()
         self.root.title("Port Manager")
-        self.root.geometry("1200x800")
+        self.root.geometry("1280x800")
         self.root.minsize(900, 600)
 
         # Initialize services
@@ -403,9 +403,8 @@ class PortManagerApp:
                 cmd = get_kill_command(port.get("pid", 0))
                 plv.on_command(cmd)
 
-            # Scroll to make the row visible
-            # Note: CustomTkinter ScrollableFrame doesn't have a built-in method for this,
-            # but the row should generally be visible if navigating one at a time
+            # Keep the selected row on screen while moving with the arrow keys
+            plv.scroll_row_into_view(row_frame)
 
     def _on_enter_activate(self, event=None):
         """Handle Enter key to activate/show details for selected row."""

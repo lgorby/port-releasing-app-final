@@ -2,10 +2,10 @@
 Port List View - Displays detailed list of all active ports.
 """
 
-import tkinter as tk
 import customtkinter as ctk
 from typing import TYPE_CHECKING, Callable, Optional, List, Dict, Any
 
+from ..components.themed_menu import make_menu
 from ..services.owner_resolver import (
     OWNER_FILTERS,
     OWNER_SERVICE,
@@ -30,6 +30,14 @@ if TYPE_CHECKING:
     from ..services.vulnerability_db import VulnerabilityDatabase
     from ..services.custom_categories import CustomCategoriesService
     from ..services.favorites import FavoritesService
+
+
+# Shown in the side panel for svchost.exe ports (Windows' shared service host)
+SVCHOST_PROCESS = "svchost.exe"
+SVCHOST_NOTES = [
+    "• Don't release svchost ports to \"clean up\". Windows will often restart them, and some of the services are needed for networking and sign-in.",
+    "• Ports 53, 67, 68 and 137–139 are used by Windows networking and DHCP. Leave them alone.",
+]
 
 
 class PortListView(ctk.CTkFrame):
@@ -501,25 +509,25 @@ class PortListView(ctk.CTkFrame):
             border_width=1,
         )
         self.more_btn.pack(fill="x", padx=14, pady=(0, 14))
-        self.more_menu = tk.Menu(self, tearoff=0)
         self._update_detail_panel()
 
     def _show_more_menu(self):
         """Open the More menu under its button."""
         if not self.selected_port:
             return
+        # Built on each open so it follows the current light or dark mode
+        more_menu = make_menu(self)
         # Force Kill is only offered for Critical ports; other ports get a note instead
-        self.more_menu.delete(0, "end")
         if self._risk_level(self.selected_port) == "critical":
-            self.more_menu.add_command(label="Force kill this port...", command=self._on_force_kill_click)
+            more_menu.add_command(label="Force kill this port...", command=self._on_force_kill_click)
         else:
-            self.more_menu.add_command(label="No extra actions for this port", state="disabled")
+            more_menu.add_command(label="No extra actions for this port", state="disabled")
         x = self.more_btn.winfo_rootx()
         y = self.more_btn.winfo_rooty() + self.more_btn.winfo_height()
         try:
-            self.more_menu.tk_popup(x, y)
+            more_menu.tk_popup(x, y)
         finally:
-            self.more_menu.grab_release()
+            more_menu.grab_release()
 
     def _update_detail_panel(self):
         """Fill the side panel from the selected port. Runs on every selection change."""
@@ -546,6 +554,8 @@ class PortListView(ctk.CTkFrame):
         lines.append(f"Risk: {RISK_SENTENCES.get(level, 'Risk not known')}")
         if owner and owner.safety:
             lines += ["", owner.safety]
+        if (port.get("process") or "").lower() == SVCHOST_PROCESS:
+            lines += [""] + SVCHOST_NOTES
         others = len(self.selected_indices) - 1
         if others > 0:
             lines += ["", f"{others} more port(s) selected"]
@@ -1805,6 +1815,23 @@ class PortListView(ctk.CTkFrame):
                 self.row_frames[idx].configure(fg_color="transparent")
         self.selected_indices = set()
 
+    def scroll_row_into_view(self, row_frame):
+        """Scroll the list just enough that the given row is fully visible."""
+        canvas = self.list_frame._parent_canvas
+        self.list_frame.update_idletasks()
+        row_top = row_frame.winfo_y()
+        row_bottom = row_top + row_frame.winfo_height()
+        view_top = canvas.canvasy(0)
+        view_height = canvas.winfo_height()
+        if row_top < view_top:
+            target = row_top
+        elif row_bottom > view_top + view_height:
+            target = row_bottom - view_height
+        else:
+            return
+        total = max(self.list_frame.winfo_reqheight(), 1)
+        canvas.yview_moveto(max(target, 0) / total)
+
     def _update_selected_ports_list(self):
         """Update the list of selected port dictionaries based on selected indices."""
         self.selected_ports_list = []
@@ -1888,7 +1915,6 @@ class PortListView(ctk.CTkFrame):
             port: Port dictionary for the clicked row
             row_frame: The frame widget of the clicked row
         """
-        import tkinter as tk
 
         # First, select the row if not already selected
         if index not in self.selected_indices:
@@ -1921,7 +1947,7 @@ class PortListView(ctk.CTkFrame):
         selected_count = len(self.selected_indices)
 
         # Create context menu
-        context_menu = tk.Menu(self.winfo_toplevel(), tearoff=0)
+        context_menu = make_menu(self.winfo_toplevel())
 
         # === FAVORITES SECTION ===
         # Check if port is already a favorite
