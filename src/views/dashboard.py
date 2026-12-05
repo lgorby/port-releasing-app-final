@@ -3,7 +3,7 @@ Dashboard View - Displays port statistics and summary information.
 """
 
 import customtkinter as ctk
-from typing import TYPE_CHECKING, Optional, Callable, List, Dict, Any
+from typing import TYPE_CHECKING, Optional, Callable, List, Dict, Any, Tuple
 from collections import Counter
 
 if TYPE_CHECKING:
@@ -12,6 +12,34 @@ if TYPE_CHECKING:
     from ..services.anomaly_detector import AnomalyDetector
     from ..services.security_score import SecurityScore
     from ..services.vulnerability_db import VulnerabilityDatabase
+
+
+# Alert panel colours: muted, so the list reads as calm. Severity is shown by an accent colour on the reason line.
+ALERT_PANEL_BG = "#22262E"
+ALERT_TITLE = "#D5DAE3"
+ALERT_ITEM_BG = "#2C323C"
+ALERT_ITEM_HOVER = "#363D4A"
+ALERT_TEXT = "#E3E7EE"
+ALERT_REASON = "#A9B1BE"
+ALERT_CRITICAL = "#EF8A8A"
+ALERT_WARNING = "#E0A458"
+ALERT_INFO = "#7AA7D9"
+ALERT_BUTTON_BG = "#3A4150"
+ALERT_BUTTON_HOVER = "#4A5263"
+SEVERITY_ACCENT = {"critical": ALERT_CRITICAL, "high": ALERT_CRITICAL, "medium": ALERT_WARNING, "low": ALERT_INFO}
+SCORE_ACCENT = {"good": "#7BC47F", "caution": ALERT_WARNING, "poor": ALERT_CRITICAL}  # Security score status colours
+
+USAGE_TOP_N = 6  # The usage list shows this many programs
+
+
+def split_top_programs(ranked: List[Tuple[str, int]], limit: int = USAGE_TOP_N) -> Tuple[List[Tuple[str, int]], int]:
+    """Split a list of (program, count) pairs, already sorted, into the shown part and the number left out."""
+    return ranked[:limit], max(0, len(ranked) - limit)
+
+
+def critical_summary_title(count: int) -> str:
+    """The summary line for critical ports: "1 Critical port" or "50 Critical ports"."""
+    return f"{count} Critical port{'' if count == 1 else 's'}"
 
 
 class DashboardView(ctk.CTkFrame):
@@ -60,6 +88,7 @@ class DashboardView(ctk.CTkFrame):
         self.error_dialog: Optional["ErrorDialog"] = None
         self.ports: List[Dict[str, Any]] = []  # Store ports for statistics
         self.dismissed_alerts: set = set()  # Track dismissed alerts by port+pid
+        self.critical_count: int = 0  # Set by refresh(); drives the first "Needs a look" item
         self.score_tooltip_visible: bool = False  # Track tooltip visibility
         self.improve_dialog_open: bool = False  # Track if Improve Score dialog is open
         self._tooltip_show_id: Optional[str] = None  # ID for scheduled tooltip show
@@ -131,7 +160,7 @@ class DashboardView(ctk.CTkFrame):
     def _create_alerts_section(self):
         """Create the suspicious ports alerts section."""
         # Container frame for alerts (will be positioned in content container)
-        self.alerts_frame = ctk.CTkFrame(self.content_container, fg_color="#4A1A4E")
+        self.alerts_frame = ctk.CTkFrame(self.content_container, fg_color=ALERT_PANEL_BG)
         self.alerts_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 5))
 
         # Alerts header
@@ -140,9 +169,9 @@ class DashboardView(ctk.CTkFrame):
 
         self.alerts_title = ctk.CTkLabel(
             self.alerts_header_frame,
-            text="⚠️ Security Alerts",
+            text="Needs a look",
             font=ctk.CTkFont(size=16, weight="bold"),
-            text_color="#E1BEE7",  # Light purple
+            text_color=ALERT_TITLE,
         )
         self.alerts_title.pack(side="left")
 
@@ -153,8 +182,8 @@ class DashboardView(ctk.CTkFrame):
             command=self._dismiss_all_alerts,
             width=100,
             height=28,
-            fg_color="#7B1FA2",
-            hover_color="#9C27B0",
+            fg_color=ALERT_BUTTON_BG,
+            hover_color=ALERT_BUTTON_HOVER,
         )
         self.dismiss_all_btn.pack(side="right", padx=5)
 
@@ -178,7 +207,7 @@ class DashboardView(ctk.CTkFrame):
         # Section title
         stats_title = ctk.CTkLabel(
             self.stats_frame,
-            text="Port Usage by Process",
+            text="Where the ports are used",
             font=ctk.CTkFont(size=18, weight="bold"),
         )
         stats_title.grid(row=0, column=0, pady=(15, 10), sticky="w", padx=15)
@@ -207,12 +236,12 @@ class DashboardView(ctk.CTkFrame):
         """Create the statistics cards."""
         # Total ports card (clickable - navigates to port list with no filters)
         self.total_card = self._create_card(
-            self.cards_frame, "Total Ports", "0", "#2196F3", 0, clickable=True, risk_level="all"
+            self.cards_frame, "Ports in use", "0", "#2196F3", 0, clickable=True, risk_level="all"
         )
 
         # Safe ports card (clickable)
         self.safe_card = self._create_card(
-            self.cards_frame, "Safe", "0", "#4CAF50", 1, clickable=True, risk_level="safe"
+            self.cards_frame, "Safe to release", "0", "#4CAF50", 1, clickable=True, risk_level="safe"
         )
 
         # Caution ports card (clickable)
@@ -293,7 +322,7 @@ class DashboardView(ctk.CTkFrame):
         self.score_frame = ctk.CTkFrame(
             self.cards_frame,
             corner_radius=15,
-            fg_color="#2E7D32",  # Default green (good score)
+            fg_color=ALERT_ITEM_BG,  # Muted card; the score and grade take the status colour
         )
         self.score_frame.grid(row=0, column=4, sticky="ew", padx=(20, 0))
 
@@ -306,7 +335,7 @@ class DashboardView(ctk.CTkFrame):
             score_inner,
             text="--",
             font=ctk.CTkFont(size=36, weight="bold"),
-            text_color="white",
+            text_color=ALERT_TEXT,
         )
         self.score_value_label.pack()
 
@@ -315,7 +344,7 @@ class DashboardView(ctk.CTkFrame):
             score_inner,
             text="Grade: --",
             font=ctk.CTkFont(size=14, weight="bold"),
-            text_color="white",
+            text_color=ALERT_TEXT,
         )
         self.score_grade_label.pack()
 
@@ -327,7 +356,7 @@ class DashboardView(ctk.CTkFrame):
             score_bottom,
             text="Security Score",
             font=ctk.CTkFont(size=11),
-            text_color="#E8F5E9",  # Light green for subtitle
+            text_color=ALERT_REASON,
         )
         self.score_title_label.pack(side="left")
 
@@ -336,7 +365,7 @@ class DashboardView(ctk.CTkFrame):
             score_bottom,
             text="?",
             font=ctk.CTkFont(size=11, weight="bold"),
-            text_color="#E8F5E9",
+            text_color=ALERT_REASON,
             width=18,
             cursor="hand2",
         )
@@ -631,19 +660,10 @@ class DashboardView(ctk.CTkFrame):
         self.score_value_label.configure(text=str(breakdown.total_score))
         self.score_grade_label.configure(text=f"Grade: {breakdown.grade}")
 
-        # Update colors based on status
-        if breakdown.status == "good":
-            fg_color = "#2E7D32"  # Green
-            subtitle_color = "#E8F5E9"
-        elif breakdown.status == "caution":
-            fg_color = "#E65100"  # Orange
-            subtitle_color = "#FFF3E0"
-        else:  # poor
-            fg_color = "#C62828"  # Red
-            subtitle_color = "#FFEBEE"
-
-        self.score_frame.configure(fg_color=fg_color)
-        self.score_title_label.configure(text_color=subtitle_color)
+        # Muted card: only the score and the grade take the status colour
+        accent = SCORE_ACCENT.get(breakdown.status, ALERT_CRITICAL)
+        self.score_value_label.configure(text_color=accent)
+        self.score_grade_label.configure(text_color=accent)
 
 
     def _update_statistics(self, ports: List[Dict[str, Any]]):
@@ -685,10 +705,11 @@ class DashboardView(ctk.CTkFrame):
         # Create header row using dedicated method
         self._create_process_table_header(self.process_list_frame)
 
-        # Create rows for each process
+        # Create rows for the top programs; the rest are counted in one line below them
         max_count = sorted_processes[0][1] if sorted_processes else 1
+        shown, left_out = split_top_programs(sorted_processes)
 
-        for i, (process_name, count) in enumerate(sorted_processes):
+        for i, (process_name, count) in enumerate(shown):
             self._create_process_row(
                 i + 1,  # Start at row 1 (after header)
                 process_name,
@@ -697,6 +718,15 @@ class DashboardView(ctk.CTkFrame):
                 max_count,
                 total_ports,
             )
+
+        if left_out:
+            ctk.CTkLabel(
+                self.process_list_frame,
+                text=f"and {left_out} more program{'' if left_out == 1 else 's'}",
+                font=ctk.CTkFont(size=12),
+                text_color="#8B93A1",
+                anchor="w",
+            ).grid(row=len(shown) + 1, column=0, columnspan=4, sticky="w", padx=5, pady=(8, 0))
 
     def _create_process_row(
         self,
@@ -900,6 +930,7 @@ class DashboardView(ctk.CTkFrame):
 
         # Update cards
         total = len(self.ports)
+        self.critical_count = stats["critical"]
         self.total_card["value_label"].configure(text=str(total))
         self.safe_card["value_label"].configure(text=str(stats["safe"]))
         self.caution_card["value_label"].configure(text=str(stats["caution"]))
@@ -978,8 +1009,9 @@ class DashboardView(ctk.CTkFrame):
 
         total_alerts = len(visible_suspicious) + len(visible_conflicts) + len(visible_anomalies) + len(visible_vulnerabilities)
 
-        # Hide alerts section if no alerts
-        if total_alerts == 0:
+        # Hide alerts section if no alerts and no critical ports to summarise
+        show_critical_summary = self.critical_count > 0
+        if total_alerts == 0 and not show_critical_summary:
             self.alerts_frame.grid_forget()
             # Content container still visible, just alerts section hidden
             return
@@ -998,12 +1030,16 @@ class DashboardView(ctk.CTkFrame):
         if visible_anomalies:
             alert_parts.append(f"{len(visible_anomalies)} anomal{'ies' if len(visible_anomalies) != 1 else 'y'}")
 
-        self.alerts_title.configure(
-            text=f"⚠️ Security Alerts ({', '.join(alert_parts)})"
-        )
+        title_text = "Needs a look"
+        if alert_parts:
+            title_text += f" ({', '.join(alert_parts)})"
+        self.alerts_title.configure(text=title_text)
 
-        # Create alert items - vulnerabilities first (most critical), then anomalies, suspicious, conflicts
+        # Create alert items - critical summary first, then vulnerabilities (most critical), anomalies, suspicious, conflicts
         row_index = 0
+        if show_critical_summary:
+            self._create_critical_summary_item(row_index)
+            row_index += 1
         for port in visible_vulnerabilities:
             self._create_vulnerability_alert_item(row_index, port)
             row_index += 1
@@ -1059,6 +1095,40 @@ class DashboardView(ctk.CTkFrame):
             widget.bind("<Enter>", on_enter)
             widget.bind("<Leave>", on_leave)
 
+    def _create_critical_summary_item(self, index: int):
+        """Create the one-line summary of critical ports, with a button that opens them in the list."""
+        item_frame = ctk.CTkFrame(self.alerts_list_frame, fg_color=ALERT_ITEM_BG, corner_radius=8)
+        item_frame.grid(row=index, column=0, sticky="ew", pady=3)
+        item_frame.grid_columnconfigure(0, weight=1)
+
+        text_frame = ctk.CTkFrame(item_frame, fg_color="transparent")
+        text_frame.grid(row=0, column=0, sticky="ew", padx=10, pady=10)
+        ctk.CTkLabel(
+            text_frame,
+            text=critical_summary_title(self.critical_count),
+            font=ctk.CTkFont(size=13, weight="bold"),
+            text_color=ALERT_CRITICAL,
+            anchor="w",
+        ).pack(anchor="w")
+        ctk.CTkLabel(
+            text_frame,
+            text="Review before releasing anything.",
+            font=ctk.CTkFont(size=11),
+            text_color=ALERT_REASON,
+            anchor="w",
+        ).pack(anchor="w")
+
+        if self.on_risk_card_click:
+            view_btn = ctk.CTkButton(
+                item_frame,
+                text="View in list",
+                command=lambda: self.on_risk_card_click("critical"),
+                width=100,
+                height=26,
+                font=ctk.CTkFont(size=11),
+            )
+            view_btn.grid(row=0, column=1, padx=10, pady=10)
+
     def _create_alert_item(self, index: int, port: Dict[str, Any], alert_type: str = "suspicious"):
         """Create an individual alert item.
 
@@ -1085,24 +1155,17 @@ class DashboardView(ctk.CTkFrame):
             explanation = conflict_info.get("explanation", "") if conflict_info else ""
             suggestion = conflict_info.get("suggestion", "") if conflict_info else ""
 
-            # Color scheme based on severity
-            if severity == "high":
-                bg_color = "#880E4F"  # Dark pink for high severity
-                hover_color = "#AD1457"
-            elif severity == "medium":
-                bg_color = "#4A148C"  # Deep purple for medium
-                hover_color = "#6A1B9A"
-            else:
-                bg_color = "#1A237E"  # Dark blue for low severity
-                hover_color = "#283593"
-            text_color = "#FCE4EC"
-            reason_color = "#F48FB1"
+            # Muted colours: the severity shows as the accent colour of the reason line
+            bg_color = ALERT_ITEM_BG
+            hover_color = ALERT_ITEM_HOVER
+            text_color = ALERT_TEXT
+            reason_color = SEVERITY_ACCENT.get(severity, ALERT_INFO)
             icon = "!"
         else:
-            bg_color = "#6A1B9A"  # Purple for suspicious
-            text_color = "#F3E5F5"
-            reason_color = "#CE93D8"
-            hover_color = "#8E24AA"
+            bg_color = ALERT_ITEM_BG
+            text_color = ALERT_TEXT
+            reason_color = ALERT_WARNING
+            hover_color = ALERT_ITEM_HOVER
             reason = self.classifier.get_suspicious_reason(port_num) or "Suspicious port"
             icon = "⚠️"
 
@@ -1222,8 +1285,7 @@ class DashboardView(ctk.CTkFrame):
         btn_frame.grid(row=0, column=2, padx=5, pady=10)
 
         # Resolve/View button
-        is_time_wait = port.get("has_time_wait", False) and alert_type == "conflict"
-        resolve_text = "View" if is_time_wait else "Resolve"
+        resolve_text = "Show details"
         if self.on_resolve_click:
             resolve_btn = ctk.CTkButton(
                 btn_frame,
@@ -1281,16 +1343,9 @@ class DashboardView(ctk.CTkFrame):
         remediation = most_severe.get("remediation", "")
         count = vuln_info.get("count", 1)
 
-        # Colors for vulnerability alerts (deep red theme)
-        severity_colors = {
-            "critical": ("#B71C1C", "#FFEBEE", "#FFCDD2", "#D32F2F"),  # bg, text, detail, hover
-            "high": ("#C62828", "#FFEBEE", "#FFCDD2", "#E53935"),
-            "medium": ("#E65100", "#FFF3E0", "#FFE0B2", "#F57C00"),
-            "low": ("#F9A825", "#FFFDE7", "#FFF9C4", "#FBC02D"),
-        }
-        bg_color, text_color, detail_color, hover_color = severity_colors.get(
-            severity, ("#B71C1C", "#FFEBEE", "#FFCDD2", "#D32F2F")
-        )
+        # Muted colours: the CVE description takes the severity accent colour
+        detail_color = SEVERITY_ACCENT.get(severity, ALERT_CRITICAL)
+        bg_color, text_color, hover_color = ALERT_ITEM_BG, ALERT_TEXT, ALERT_ITEM_HOVER
 
         # Alert item frame
         item_frame = ctk.CTkFrame(self.alerts_list_frame, fg_color=bg_color, corner_radius=8)
@@ -1419,7 +1474,7 @@ class DashboardView(ctk.CTkFrame):
         if self.on_resolve_click:
             resolve_btn = ctk.CTkButton(
                 btn_frame,
-                text="Resolve",
+                text="Show details",
                 command=lambda pn=port_num, p=pid: self.on_resolve_click(pn, p),
                 width=60,
                 height=24,
@@ -1513,11 +1568,11 @@ class DashboardView(ctk.CTkFrame):
         suggestion = anomaly.get("suggestion", "")
         severity = anomaly.get("severity", "warning")
 
-        # Colors for anomaly alerts (orange/amber theme)
-        bg_color = "#E65100"  # Deep orange for anomalies
-        text_color = "#FFF3E0"
-        reason_color = "#FFCC80"
-        hover_color = "#F57C00"
+        # Muted colours for anomaly alerts; the reason line uses the warning accent
+        bg_color = ALERT_ITEM_BG
+        text_color = ALERT_TEXT
+        reason_color = ALERT_WARNING
+        hover_color = ALERT_ITEM_HOVER
         icon = "!"
 
         # Alert item frame
@@ -1614,7 +1669,7 @@ class DashboardView(ctk.CTkFrame):
         if anomaly_port and anomaly_pid and self.on_resolve_click:
             resolve_btn = ctk.CTkButton(
                 btn_frame,
-                text="Resolve",
+                text="Show details",
                 command=lambda pn=anomaly_port, p=anomaly_pid: self.on_resolve_click(pn, p),
                 width=60,
                 height=24,

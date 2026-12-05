@@ -2,6 +2,7 @@
 Port List View - Displays detailed list of all active ports.
 """
 
+import tkinter as tk
 import customtkinter as ctk
 from typing import TYPE_CHECKING, Callable, Optional, List, Dict, Any
 
@@ -10,7 +11,17 @@ from ..services.owner_resolver import (
     OWNER_SERVICE,
     matches_owner_filter,
     owner_column_text,
+    owner_detail_lines,
     owner_tooltip_text,
+)
+from ..services.filter_rules import SECONDARY_FILTER_DEFAULTS, count_set_secondary_filters
+from ..services.release_groups import group_targets_by_pid, indices_of_ports
+from ..services.release_wording import (
+    RISK_SENTENCES,
+    batch_confirm_lines,
+    release_button_text,
+    release_confirm_lines,
+    release_many_button_text,
 )
 
 if TYPE_CHECKING:
@@ -26,9 +37,23 @@ class PortListView(ctk.CTkFrame):
 
     # Column configuration for consistent alignment (with star column for favorites)
     COLUMN_CONFIG = {
-        "headers": ["", "Port", "Protocol", "Process", "Owner", "PID", "Age", "Conns", "Status"],
+        "headers": ["", "Port", "Type", "Process", "Owner", "PID", "Age", "Connections", "Safe to release?"],
         "weights": [0, 1, 1, 3, 3, 1, 1, 1, 1],  # Process and Owner columns get more weight for long names
-        "minwidths": [30, 70, 80, 200, 220, 70, 70, 50, 80],  # First column for star icon
+        # Sum is 575 px: at 1280 px the table has about 650 px beside the side panel, and the cells add about 80 px of
+        # padding, so a larger sum cuts off "Safe to release?".
+        "minwidths": [30, 50, 45, 90, 80, 45, 45, 75, 115],  # First column for star icon
+    }
+
+    # One-line hover help for the column headers (keys are the header names above)
+    HEADER_HELP = {
+        "Port": "The number the program uses to talk over the network.",
+        "Type": "TCP or UDP: the kind of connection. You can usually ignore this.",
+        "Process": "The program using this port.",
+        "Owner": "What really holds the port: an app, a Windows service, or device software.",
+        "PID": "Windows' number for this running program. Task Manager shows it too.",
+        "Age": "How long the program has been running.",
+        "Connections": "How many open connections this program has on the port.",
+        "Safe to release?": "Safe, Caution or Critical. The reason is in the side panel.",
     }
 
     # Rough width of one character in pixels, used to shorten long text so it fits its column
@@ -36,9 +61,9 @@ class PortListView(ctk.CTkFrame):
 
     # Column config for grouped view (without Process column as it's in the group header)
     GROUPED_COLUMN_CONFIG = {
-        "headers": ["", "", "Port", "Protocol", "PID", "Age", "Conns", "Status"],
+        "headers": ["", "", "Port", "Type", "PID", "Age", "Connections", "Safe to release?"],
         "weights": [0, 0, 1, 1, 1, 1, 1, 1],  # First two columns for star and expand indicator
-        "minwidths": [30, 30, 70, 80, 70, 70, 50, 80],
+        "minwidths": [30, 30, 70, 80, 70, 70, 100, 130],
     }
 
     def __init__(
@@ -51,7 +76,6 @@ class PortListView(ctk.CTkFrame):
         favorites_service: "FavoritesService" = None,
         on_command: Optional[Callable[[str], None]] = None,
         on_port_released: Optional[Callable[[], None]] = None,
-        on_refresh_click: Optional[Callable[[], None]] = None,
         **kwargs
     ):
         """Initialize the port list view."""
@@ -64,16 +88,16 @@ class PortListView(ctk.CTkFrame):
         self.favorites_service = favorites_service
         self.on_command = on_command
         self.on_port_released = on_port_released
-        self.on_refresh_click = on_refresh_click
 
         self.ports: List[Dict[str, Any]] = []
         self.filtered_ports: List[Dict[str, Any]] = []
-        self.selected_port: Optional[Dict[str, Any]] = None
         self.selected_row_frame: Optional[ctk.CTkFrame] = None
         self.row_frames: Dict[int, ctk.CTkFrame] = {}  # Map port index to frame
 
         # Multi-selection support
         self.selected_indices: set = set()  # Set of selected row indices
+        # Must come after selected_indices: the panel update reads it
+        self.selected_port = None  # Property: refreshes the side panel
         self.last_selected_index: Optional[int] = None  # For shift-click range selection
         self.selected_ports_list: List[Dict[str, Any]] = []  # List of selected port dicts
 
@@ -110,28 +134,28 @@ class PortListView(ctk.CTkFrame):
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(2, weight=1)
 
-        # Search and filter frame (three rows: search, primary filters, secondary filters)
+        # Search and filter frame (three rows: search, always-visible filters, hidden secondary filters)
         self.filter_frame = ctk.CTkFrame(self)
-        self.filter_frame.grid(row=0, column=0, sticky="ew", padx=10, pady=10)
+        self.filter_frame.grid(row=0, column=0, columnspan=2, sticky="ew", padx=10, pady=10)
 
         # ========== COLUMN CONFIG (Structured form-like grid) ==========
         # Row 0: [Search (spans all columns)]
-        # Row 1: [Protocol: | dropdown | Interface: | dropdown | View: | dropdown | Manage | empty | Spacer | Count]
-        # Row 2: [Time: | dropdown | Category: | dropdown | Favorites: | dropdown | Risk: | dropdown | Spacer | Expand]
+        # Row 1: [Owner | Risk | View | Manage | Filters button | Expand | empty | Spacer | Count]
+        # Row 2 (hidden until Filters is clicked): [Protocol | Interface | Time | Category | Favorites | Reset]
 
         # Row 0 - Search bar spans all columns
         self.filter_frame.grid_columnconfigure(0, weight=1)   # Search (expands)
         # Row 1 & 2 - Separated label and dropdown columns
-        self.filter_frame.grid_columnconfigure(1, weight=0)   # Protocol/Time label
-        self.filter_frame.grid_columnconfigure(2, weight=0)   # Protocol/Time dropdown
-        self.filter_frame.grid_columnconfigure(3, weight=0)   # Interface/Category label
-        self.filter_frame.grid_columnconfigure(4, weight=0)   # Interface/Category dropdown
-        self.filter_frame.grid_columnconfigure(5, weight=0)   # View/Favorites label
-        self.filter_frame.grid_columnconfigure(6, weight=0)   # View/Favorites dropdown
-        self.filter_frame.grid_columnconfigure(7, weight=0)   # Manage / Risk label
-        self.filter_frame.grid_columnconfigure(8, weight=0)   # (empty row1) / Risk dropdown
+        self.filter_frame.grid_columnconfigure(1, weight=0)   # Owner
+        self.filter_frame.grid_columnconfigure(2, weight=0)   # Risk
+        self.filter_frame.grid_columnconfigure(3, weight=0)   # View label
+        self.filter_frame.grid_columnconfigure(4, weight=0)   # View dropdown
+        self.filter_frame.grid_columnconfigure(5, weight=0)   # Manage
+        self.filter_frame.grid_columnconfigure(6, weight=0)   # Filters button
+        self.filter_frame.grid_columnconfigure(7, weight=0)   # Expand All
+        self.filter_frame.grid_columnconfigure(8, weight=0)   # (empty)
         self.filter_frame.grid_columnconfigure(9, weight=1)   # Spacer (expands)
-        self.filter_frame.grid_columnconfigure(10, weight=0)  # Count / Expand button
+        self.filter_frame.grid_columnconfigure(10, weight=0)  # Count / Reset
 
         # ========== ROW 0: PROMINENT SEARCH BAR ==========
 
@@ -169,83 +193,16 @@ class PortListView(ctk.CTkFrame):
         self.search_resize_handle.bind("<Enter>", self._on_search_resize_enter)
         self.search_resize_handle.bind("<Leave>", self._on_search_resize_leave)
 
-        # ========== ROW 1: PRIMARY FILTERS (Protocol, Interface, View Mode, Manage) ==========
+        # ========== ROW 1: ALWAYS VISIBLE (Owner, Risk, View, Manage, Filters button, Count) ==========
 
-        # Protocol label (Row 1, Column 1)
-        protocol_label = ctk.CTkLabel(
-            self.filter_frame,
-            text="Protocol:",
-            font=ctk.CTkFont(size=10),
-        )
-        protocol_label.grid(row=1, column=1, padx=(5, 2), pady=5, sticky="e")
-
-        # Protocol dropdown (Row 1, Column 2)
-        self.protocol_var = ctk.StringVar(value="All")
-        self.protocol_menu = ctk.CTkOptionMenu(
-            self.filter_frame,
-            values=["All", "TCP", "UDP"],
-            variable=self.protocol_var,
-            command=self._on_filter_change,
-            width=80,
-        )
-        self.protocol_menu.grid(row=1, column=2, padx=(0, 5), pady=5, sticky="w")
-
-        # Interface label (Row 1, Column 3)
-        interface_label = ctk.CTkLabel(
-            self.filter_frame,
-            text="Interface:",
-            font=ctk.CTkFont(size=10),
-        )
-        interface_label.grid(row=1, column=3, padx=(5, 2), pady=5, sticky="e")
-
-        # Interface dropdown (Row 1, Column 4)
-        self.interface_var = ctk.StringVar(value="All")
-        self.interface_menu = ctk.CTkOptionMenu(
-            self.filter_frame,
-            values=["All", "Localhost", "External"],
-            variable=self.interface_var,
-            command=self._on_filter_change,
-            width=120,
-        )
-        self.interface_menu.grid(row=1, column=4, padx=(0, 5), pady=5, sticky="w")
-
-        # View label (Row 1, Column 5)
-        view_mode_label = ctk.CTkLabel(
-            self.filter_frame,
-            text="View:",
-            font=ctk.CTkFont(size=10),
-        )
-        view_mode_label.grid(row=1, column=5, padx=(5, 2), pady=5, sticky="e")
-
-        # View dropdown (Row 1, Column 6)
-        self.view_mode_var = ctk.StringVar(value="Flat")
-        self.view_mode_menu = ctk.CTkOptionMenu(
-            self.filter_frame,
-            values=["Flat", "Grouped"],
-            variable=self.view_mode_var,
-            command=self._on_view_mode_change,
-            width=85,
-        )
-        self.view_mode_menu.grid(row=1, column=6, padx=(0, 5), pady=5, sticky="w")
-
-        # Manage categories button - Row 1, Column 7
-        self.manage_categories_btn = ctk.CTkButton(
-            self.filter_frame,
-            text="⚙",
-            command=self._on_manage_categories,
-            width=35,
-            height=28,
-        )
-        self.manage_categories_btn.grid(row=1, column=7, padx=5, pady=5)
-
-        # Owner filter (Row 1, Column 8): apps, Windows services, device software, external drives
+        # Owner filter (Row 1, Column 1): apps, Windows services, device software, external drives
         owner_filter_frame = ctk.CTkFrame(self.filter_frame, fg_color="transparent")
-        owner_filter_frame.grid(row=1, column=8, padx=(0, 5), pady=5, sticky="w")
+        owner_filter_frame.grid(row=1, column=1, padx=(5, 5), pady=5, sticky="w")
         ctk.CTkLabel(
             owner_filter_frame,
             text="Owner:",
             font=ctk.CTkFont(size=10),
-        ).grid(row=0, column=0, padx=(5, 2), sticky="e")
+        ).grid(row=0, column=0, padx=(0, 2), sticky="e")
         self.owner_filter_var = ctk.StringVar(value=OWNER_FILTERS[0])
         self.owner_filter_menu = ctk.CTkOptionMenu(
             owner_filter_frame,
@@ -255,6 +212,73 @@ class PortListView(ctk.CTkFrame):
             width=170,
         )
         self.owner_filter_menu.grid(row=0, column=1, sticky="w")
+
+        # Risk filter (Row 1, Column 2)
+        risk_filter_frame = ctk.CTkFrame(self.filter_frame, fg_color="transparent")
+        risk_filter_frame.grid(row=1, column=2, padx=(0, 5), pady=5, sticky="w")
+        ctk.CTkLabel(
+            risk_filter_frame,
+            text="Risk:",
+            font=ctk.CTkFont(size=10),
+        ).grid(row=0, column=0, padx=(0, 2), sticky="e")
+        self.risk_level_var = ctk.StringVar(value="All Risks")
+        self.risk_level_menu = ctk.CTkOptionMenu(
+            risk_filter_frame,
+            values=["All Risks", "Safe", "Caution", "Critical", "Conflicts"],
+            variable=self.risk_level_var,
+            command=self._on_filter_change,
+            width=100,
+        )
+        self.risk_level_menu.grid(row=0, column=1, sticky="w")
+
+        # View label (Row 1, Column 3) and dropdown (Row 1, Column 4)
+        view_mode_label = ctk.CTkLabel(
+            self.filter_frame,
+            text="View:",
+            font=ctk.CTkFont(size=10),
+        )
+        view_mode_label.grid(row=1, column=3, padx=(5, 2), pady=5, sticky="e")
+
+        self.view_mode_var = ctk.StringVar(value="Flat")
+        self.view_mode_menu = ctk.CTkOptionMenu(
+            self.filter_frame,
+            values=["Flat", "Grouped"],
+            variable=self.view_mode_var,
+            command=self._on_view_mode_change,
+            width=85,
+        )
+        self.view_mode_menu.grid(row=1, column=4, padx=(0, 5), pady=5, sticky="w")
+
+        # Manage categories button - Row 1, Column 5
+        self.manage_categories_btn = ctk.CTkButton(
+            self.filter_frame,
+            text="⚙",
+            command=self._on_manage_categories,
+            width=35,
+            height=28,
+        )
+        self.manage_categories_btn.grid(row=1, column=5, padx=5, pady=5)
+
+        # Filters button - Row 1, Column 6: opens or closes the secondary filter row
+        self.more_filters_open = False
+        self.more_filters_btn = ctk.CTkButton(
+            self.filter_frame,
+            text="Filters",
+            command=self._toggle_more_filters,
+            width=130,
+            height=28,
+        )
+        self.more_filters_btn.grid(row=1, column=6, padx=5, pady=5)
+
+        # Expand/Collapse All button - Row 1, Column 7 (grouped mode only)
+        self.expand_collapse_btn = ctk.CTkButton(
+            self.filter_frame,
+            text="Expand All",
+            command=self._toggle_expand_all,
+            width=90,
+        )
+        self.expand_collapse_btn.grid(row=1, column=7, padx=5, pady=5, sticky="w")
+        self.expand_collapse_btn.grid_remove()  # Initially hidden, shown only in grouped mode
 
         # Spacer - Row 1, Column 9 (expands to fill space)
         spacer_row1 = ctk.CTkFrame(self.filter_frame, fg_color="transparent", height=1)
@@ -268,112 +292,104 @@ class PortListView(ctk.CTkFrame):
         )
         self.count_label.grid(row=1, column=10, padx=10, pady=5, sticky="e")
 
-        # Refresh button - Row 1, Column 11
-        self.refresh_btn = ctk.CTkButton(
-            self.filter_frame,
-            text="⟲",
-            command=self._on_refresh_click,
-            width=35,
-            height=28,
-            font=ctk.CTkFont(size=14),
+        # ========== ROW 2: SECONDARY FILTERS (hidden until "Filters" is clicked) ==========
+
+        self.more_filters_frame = ctk.CTkFrame(self.filter_frame, fg_color="transparent")
+        self.more_filters_frame.grid(row=2, column=0, columnspan=11, padx=5, pady=(0, 5), sticky="ew")
+        self.more_filters_frame.grid_remove()  # Hidden until the Filters button is clicked
+
+        # Protocol (Column 0 label, Column 1 dropdown)
+        ctk.CTkLabel(
+            self.more_filters_frame,
+            text="Protocol:",
+            font=ctk.CTkFont(size=10),
+        ).grid(row=0, column=0, padx=(5, 2), pady=5, sticky="e")
+        self.protocol_var = ctk.StringVar(value=SECONDARY_FILTER_DEFAULTS["protocol"])
+        self.protocol_menu = ctk.CTkOptionMenu(
+            self.more_filters_frame,
+            values=["All", "TCP", "UDP"],
+            variable=self.protocol_var,
+            command=self._on_filter_change,
+            width=80,
         )
-        self.refresh_btn.grid(row=1, column=11, padx=(5, 10), pady=5)
+        self.protocol_menu.grid(row=0, column=1, padx=(0, 5), pady=5, sticky="w")
 
-        # ========== ROW 2: SECONDARY FILTERS (Time, Category, Favorites, Risk) ==========
+        # Interface (Column 2 label, Column 3 dropdown)
+        ctk.CTkLabel(
+            self.more_filters_frame,
+            text="Interface:",
+            font=ctk.CTkFont(size=10),
+        ).grid(row=0, column=2, padx=(5, 2), pady=5, sticky="e")
+        self.interface_var = ctk.StringVar(value=SECONDARY_FILTER_DEFAULTS["interface"])
+        self.interface_menu = ctk.CTkOptionMenu(
+            self.more_filters_frame,
+            values=["All", "Localhost", "External"],
+            variable=self.interface_var,
+            command=self._on_filter_change,
+            width=120,
+        )
+        self.interface_menu.grid(row=0, column=3, padx=(0, 5), pady=5, sticky="w")
 
-        # Time label (Row 2, Column 1)
-        time_label = ctk.CTkLabel(
-            self.filter_frame,
+        # Time (Column 4 label, Column 5 dropdown)
+        ctk.CTkLabel(
+            self.more_filters_frame,
             text="Time:",
             font=ctk.CTkFont(size=10),
-        )
-        time_label.grid(row=2, column=1, padx=(5, 2), pady=5, sticky="e")
-
-        # Time dropdown (Row 2, Column 2)
-        self.time_filter_var = ctk.StringVar(value="All time")
+        ).grid(row=0, column=4, padx=(5, 2), pady=5, sticky="e")
+        self.time_filter_var = ctk.StringVar(value=SECONDARY_FILTER_DEFAULTS["time"])
         self.time_filter_menu = ctk.CTkOptionMenu(
-            self.filter_frame,
+            self.more_filters_frame,
             values=["All time", "Last 5 minutes", "Last 15 minutes", "Last hour", "Last 24 hours"],
             variable=self.time_filter_var,
             command=self._on_filter_change,
             width=120,
         )
-        self.time_filter_menu.grid(row=2, column=2, padx=(0, 5), pady=5, sticky="w")
+        self.time_filter_menu.grid(row=0, column=5, padx=(0, 5), pady=5, sticky="w")
 
-        # Category label (Row 2, Column 3)
-        category_label = ctk.CTkLabel(
-            self.filter_frame,
+        # Category (Column 6 label, Column 7 dropdown)
+        ctk.CTkLabel(
+            self.more_filters_frame,
             text="Category:",
             font=ctk.CTkFont(size=10),
-        )
-        category_label.grid(row=2, column=3, padx=(5, 2), pady=5, sticky="e")
-
-        # Category dropdown (Row 2, Column 4)
-        self.category_var = ctk.StringVar(value="All Categories")
+        ).grid(row=0, column=6, padx=(5, 2), pady=5, sticky="e")
+        self.category_var = ctk.StringVar(value=SECONDARY_FILTER_DEFAULTS["category"])
         self.category_menu = ctk.CTkOptionMenu(
-            self.filter_frame,
+            self.more_filters_frame,
             values=self._get_category_options(),
             variable=self.category_var,
             command=self._on_filter_change,
             width=130,
         )
-        self.category_menu.grid(row=2, column=4, padx=(0, 5), pady=5, sticky="w")
+        self.category_menu.grid(row=0, column=7, padx=(0, 5), pady=5, sticky="w")
 
-        # Favorites label (Row 2, Column 5)
-        favorites_label = ctk.CTkLabel(
-            self.filter_frame,
+        # Favorites (Column 8 label, Column 9 dropdown)
+        ctk.CTkLabel(
+            self.more_filters_frame,
             text="Favorites:",
             font=ctk.CTkFont(size=10),
-        )
-        favorites_label.grid(row=2, column=5, padx=(5, 2), pady=5, sticky="e")
-
-        # Favorites dropdown (Row 2, Column 6)
-        self.favorites_filter_var = ctk.StringVar(value="All Ports")
+        ).grid(row=0, column=8, padx=(5, 2), pady=5, sticky="e")
+        self.favorites_filter_var = ctk.StringVar(value=SECONDARY_FILTER_DEFAULTS["favorites"])
         self.favorites_filter_menu = ctk.CTkOptionMenu(
-            self.filter_frame,
+            self.more_filters_frame,
             values=["All Ports", "Favorites Only", "Non-Favorites"],
             variable=self.favorites_filter_var,
             command=self._on_filter_change,
             width=120,
         )
-        self.favorites_filter_menu.grid(row=2, column=6, padx=(0, 5), pady=5, sticky="w")
+        self.favorites_filter_menu.grid(row=0, column=9, padx=(0, 5), pady=5, sticky="w")
 
-        # Risk label (Row 2, Column 7)
-        risk_label = ctk.CTkLabel(
-            self.filter_frame,
-            text="Risk:",
-            font=ctk.CTkFont(size=10),
+        # Reset button (Column 10): sets only the hidden filters back to their defaults
+        self.reset_more_filters_btn = ctk.CTkButton(
+            self.more_filters_frame,
+            text="Reset",
+            command=self._reset_more_filters,
+            width=70,
         )
-        risk_label.grid(row=2, column=7, padx=(5, 2), pady=5, sticky="e")
-
-        # Risk dropdown (Row 2, Column 8)
-        self.risk_level_var = ctk.StringVar(value="All Risks")
-        self.risk_level_menu = ctk.CTkOptionMenu(
-            self.filter_frame,
-            values=["All Risks", "Safe", "Caution", "Critical", "Conflicts"],
-            variable=self.risk_level_var,
-            command=self._on_filter_change,
-            width=100,
-        )
-        self.risk_level_menu.grid(row=2, column=8, padx=(0, 5), pady=5, sticky="w")
-
-        # Spacer - Row 2, Column 9 (expands to fill space)
-        spacer_row2 = ctk.CTkFrame(self.filter_frame, fg_color="transparent", height=1)
-        spacer_row2.grid(row=2, column=9, sticky="nsew")
-
-        # Expand/Collapse All button - Row 2, Column 10 (grouped mode only)
-        self.expand_collapse_btn = ctk.CTkButton(
-            self.filter_frame,
-            text="Expand All",
-            command=self._toggle_expand_all,
-            width=90,
-        )
-        self.expand_collapse_btn.grid(row=2, column=10, padx=10, pady=5, sticky="e")
-        self.expand_collapse_btn.grid_remove()  # Initially hidden, shown only in grouped mode
+        self.reset_more_filters_btn.grid(row=0, column=10, padx=5, pady=5, sticky="e")
 
         # Table headers
         self.headers_frame = ctk.CTkFrame(self)
-        self.headers_frame.grid(row=1, column=0, sticky="ew", padx=10)
+        self.headers_frame.grid(row=1, column=0, columnspan=2, sticky="ew", padx=10)
         self._create_headers()
 
         # Scrollable port list
@@ -395,28 +411,13 @@ class PortListView(ctk.CTkFrame):
             font=ctk.CTkFont(size=14),
         )
 
-        # Action buttons frame
-        self.action_frame = ctk.CTkFrame(self)
-        self.action_frame.grid(row=3, column=0, sticky="ew", padx=10, pady=10)
+        # Result line under the list: says what the last release did (replaces the success popup).
+        # Created before the side panel, because the panel's first update clears it.
+        self.result_label = ctk.CTkLabel(self, text="", anchor="w", justify="left", wraplength=700)
+        self.result_label.grid(row=3, column=0, sticky="ew", padx=12, pady=(0, 8))
 
-        self.release_btn = ctk.CTkButton(
-            self.action_frame,
-            text="Release Port",
-            command=self._on_release_click,
-            state="disabled",
-        )
-        self.release_btn.grid(row=0, column=0, padx=5, pady=5)
-
-        # Force Kill button - prominent warning color
-        self.force_kill_btn = ctk.CTkButton(
-            self.action_frame,
-            text="Force Kill",
-            command=self._on_force_kill_click,
-            state="disabled",
-            fg_color="#F44336",
-            hover_color="#D32F2F",
-        )
-        self.force_kill_btn.grid(row=0, column=1, padx=5, pady=5)
+        # Side panel: who holds the selected port, and the actions
+        self._build_detail_panel()
 
         # Bind Ctrl+A to select all rows - bind to the list_frame and main widget
         # Use winfo_toplevel to get the root window's tk widget for binding
@@ -426,6 +427,131 @@ class PortListView(ctk.CTkFrame):
         # Bind Ctrl+Shift+P to select all ports for the current process
         self.winfo_toplevel().bind("<Control-Shift-p>", self._on_select_process)
         self.winfo_toplevel().bind("<Control-Shift-P>", self._on_select_process)
+
+    @property
+    def selected_port(self) -> Optional[Dict[str, Any]]:
+        """The port the side panel and the action buttons work on."""
+        return self._selected_port
+
+    @selected_port.setter
+    def selected_port(self, port: Optional[Dict[str, Any]]):
+        self._selected_port = port
+        self._update_detail_panel()
+
+    def _build_detail_panel(self):
+        """Side panel beside the list: who holds the selected port, then the actions."""
+        self.grid_columnconfigure(1, weight=0, minsize=300)
+        self.detail_frame = ctk.CTkFrame(self, width=300)
+        self.detail_frame.grid(row=2, column=1, sticky="nsew", padx=(0, 10), pady=5)
+        self.detail_frame.grid_propagate(False)
+
+        self.detail_title = ctk.CTkLabel(
+            self.detail_frame,
+            text="",
+            font=ctk.CTkFont(size=15, weight="bold"),
+            anchor="w",
+            justify="left",
+            wraplength=270,
+        )
+        self.detail_title.pack(fill="x", padx=14, pady=(14, 0))
+
+        self.detail_body = ctk.CTkLabel(
+            self.detail_frame,
+            text="",
+            anchor="nw",
+            justify="left",
+            wraplength=270,
+        )
+        self.detail_body.pack(fill="x", padx=14, pady=10)
+
+        # Inline confirm card: shown only after "Release Port" is clicked (not packed until then)
+        self.confirm_frame = ctk.CTkFrame(self.detail_frame, fg_color=("gray85", "gray20"))
+        self.confirm_text = ctk.CTkLabel(
+            self.confirm_frame,
+            text="",
+            anchor="w",
+            justify="left",
+            wraplength=250,
+        )
+        self.confirm_text.pack(fill="x", padx=10, pady=(10, 6))
+        confirm_row = ctk.CTkFrame(self.confirm_frame, fg_color="transparent")
+        confirm_row.pack(fill="x", padx=10, pady=(0, 10))
+        ctk.CTkButton(confirm_row, text="Cancel", width=100, command=self._hide_release_confirm).pack(side="left")
+        self.confirm_release_btn = ctk.CTkButton(
+            confirm_row, text="Release", width=120, command=self._confirm_release,
+        )
+        self.confirm_release_btn.pack(side="right")
+
+        self.release_btn = ctk.CTkButton(
+            self.detail_frame,
+            text="Release Port",
+            command=self._on_release_click,
+            state="disabled",
+        )
+        self.release_btn.pack(fill="x", padx=14, pady=(0, 6))
+
+        # "More" opens a small menu. Force Kill is only offered for Critical ports; it is never a visible red button.
+        # The menu items are set in _show_more_menu, because they depend on the selected port.
+        self.more_btn = ctk.CTkButton(
+            self.detail_frame,
+            text="More...",
+            command=self._show_more_menu,
+            state="disabled",
+            fg_color="transparent",
+            border_width=1,
+        )
+        self.more_btn.pack(fill="x", padx=14, pady=(0, 14))
+        self.more_menu = tk.Menu(self, tearoff=0)
+        self._update_detail_panel()
+
+    def _show_more_menu(self):
+        """Open the More menu under its button."""
+        if not self.selected_port:
+            return
+        # Force Kill is only offered for Critical ports; other ports get a note instead
+        self.more_menu.delete(0, "end")
+        if self._risk_level(self.selected_port) == "critical":
+            self.more_menu.add_command(label="Force kill this port...", command=self._on_force_kill_click)
+        else:
+            self.more_menu.add_command(label="No extra actions for this port", state="disabled")
+        x = self.more_btn.winfo_rootx()
+        y = self.more_btn.winfo_rooty() + self.more_btn.winfo_height()
+        try:
+            self.more_menu.tk_popup(x, y)
+        finally:
+            self.more_menu.grab_release()
+
+    def _update_detail_panel(self):
+        """Fill the side panel from the selected port. Runs on every selection change."""
+        if getattr(self, "detail_title", None) is None:
+            return  # Panel not built yet
+        # A new selection (or a refresh) invalidates an open release card: it must not act on another port
+        self._hide_release_confirm()
+        self.result_label.configure(text="")  # The last result belongs to the last action, not the new selection
+        port = self._selected_port
+        count = len(self.selected_ports_list)
+        self.release_btn.configure(text=f"Release {count} ports" if count > 1 else "Release Port")
+        if not port:
+            self.detail_title.configure(text="No port selected")
+            self.detail_body.configure(
+                text="Click a row to see who holds the port and whether it is safe to release."
+            )
+            return
+
+        owner = port.get("owner")
+        level = self._risk_level(port)
+
+        lines = [f"Port {port.get('port', '?')} ({port.get('protocol', '')}), PID {port.get('pid', '?')}"]
+        lines += owner_detail_lines(owner) if owner else ["Owner: unknown"]
+        lines.append(f"Risk: {RISK_SENTENCES.get(level, 'Risk not known')}")
+        if owner and owner.safety:
+            lines += ["", owner.safety]
+        others = len(self.selected_indices) - 1
+        if others > 0:
+            lines += ["", f"{others} more port(s) selected"]
+
+        self.detail_title.configure(text=port.get("process") or "Unknown program")
+        self.detail_body.configure(text="\n".join(lines))
 
     def _create_headers(self):
         """Create table column headers with click sorting and resizable columns using DRY pattern."""
@@ -454,13 +580,13 @@ class PortListView(ctk.CTkFrame):
         # Map header names to port dict keys
         self.header_to_key = {
             "Port": "port",
-            "Protocol": "protocol",
+            "Type": "protocol",
             "Process": "process",
             "Owner": "_owner",  # Special key for sorting by owner text
             "PID": "pid",
             "Age": "process_create_time",  # Sort by process start time
-            "Conns": "connection_count",  # Sort by connection count
-            "Status": "_risk",  # Special key for sorting by risk level
+            "Connections": "connection_count",  # Sort by connection count
+            "Safe to release?": "_risk",  # Special key for sorting by risk level
         }
 
         for i, (header, weight, minwidth) in enumerate(zip(headers, weights, minwidths)):
@@ -491,6 +617,9 @@ class PortListView(ctk.CTkFrame):
 
                 # Store reference to label for updating sort indicator
                 self.header_labels[header] = label
+                if header in self.HEADER_HELP:
+                    from ..components.dialogs import Tooltip
+                    Tooltip(label, self.HEADER_HELP[header])
 
                 # Bind click event for sorting
                 label.bind("<Button-1>", lambda e, col=header: self._on_header_click(col))
@@ -673,7 +802,7 @@ class PortListView(ctk.CTkFrame):
         # Reset to "All" if current selection is no longer valid
         current = self.interface_var.get()
         if current not in options:
-            self.interface_var.set("All")
+            self.interface_var.set(SECONDARY_FILTER_DEFAULTS["interface"])
 
     def _show_loading(self):
         """Show loading indicator."""
@@ -718,6 +847,7 @@ class PortListView(ctk.CTkFrame):
         """Apply search and filter to ports list."""
         import time
 
+        self._update_more_filters_button()
         search_text = self.search_var.get().lower()
         protocol = self.protocol_var.get()
         interface = self.interface_var.get()
@@ -746,7 +876,7 @@ class PortListView(ctk.CTkFrame):
 
         # Get the selected category object for filtering
         selected_category = None
-        if category_filter != "All Categories" and self.custom_categories:
+        if category_filter != SECONDARY_FILTER_DEFAULTS["category"] and self.custom_categories:
             for cat in self.custom_categories.get_all_categories():
                 if cat.name == category_filter:
                     selected_category = cat
@@ -765,11 +895,11 @@ class PortListView(ctk.CTkFrame):
                     continue
 
             # Protocol filter
-            if protocol != "All" and port.get("protocol", "").upper() != protocol:
+            if protocol != SECONDARY_FILTER_DEFAULTS["protocol"] and port.get("protocol", "").upper() != protocol:
                 continue
 
             # Network interface filter
-            if interface != "All":
+            if interface != SECONDARY_FILTER_DEFAULTS["interface"]:
                 ip = port.get("ip", "")
                 if interface == "Localhost":
                     # Show only localhost addresses (127.0.0.1, ::1)
@@ -889,14 +1019,14 @@ class PortListView(ctk.CTkFrame):
         # Update button states based on restored selection
         if self.selected_indices:
             self.release_btn.configure(state="normal")
-            self.force_kill_btn.configure(state="normal")
+            self.more_btn.configure(state="normal")
             if self.selected_ports_list:
                 self.selected_port = self.selected_ports_list[0]
                 first_selected_idx = min(self.selected_indices)
                 self.selected_row_frame = self.row_frames.get(first_selected_idx)
         else:
             self.release_btn.configure(state="disabled")
-            self.force_kill_btn.configure(state="disabled")
+            self.more_btn.configure(state="disabled")
             self.selected_port = None
 
         self._update_selection_count()
@@ -1390,7 +1520,7 @@ class PortListView(ctk.CTkFrame):
 
         # Truncate to fit column width (~30 chars for 200px column)
         col3_width = self.column_widths.get(3, 200)
-        max_chars = max(15, col3_width // self.PIXELS_PER_CHAR)
+        max_chars = max(6, col3_width // self.PIXELS_PER_CHAR)
         truncated = full_process_display
         if len(full_process_display) > max_chars:
             truncated = full_process_display[:max_chars - 1] + "\u2026"
@@ -1416,7 +1546,7 @@ class PortListView(ctk.CTkFrame):
         # Owner in plain words, with maker, file, drive and safety line on hover (column 4)
         owner = port.get("owner")
         col4_width = self.column_widths.get(4, minwidths[4])
-        owner_text = owner_column_text(owner, max_chars=max(15, col4_width // self.PIXELS_PER_CHAR))
+        owner_text = owner_column_text(owner, max_chars=max(6, col4_width // self.PIXELS_PER_CHAR))
         owner_label = ctk.CTkLabel(row_frame, text=owner_text, width=col4_width, anchor="w")
         owner_label.grid(row=0, column=4, padx=5, pady=5, sticky="ew")
         owner_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
@@ -1649,13 +1779,13 @@ class PortListView(ctk.CTkFrame):
         # Update button states based on selection
         if self.selected_indices:
             self.release_btn.configure(state="normal")
-            self.force_kill_btn.configure(state="normal")
+            self.more_btn.configure(state="normal")
             # For backwards compatibility, set selected_port to first selected
             self.selected_port = self.selected_ports_list[0] if self.selected_ports_list else None
             self.selected_row_frame = row_frame
         else:
             self.release_btn.configure(state="disabled")
-            self.force_kill_btn.configure(state="disabled")
+            self.more_btn.configure(state="disabled")
             self.selected_port = None
             self.selected_row_frame = None
 
@@ -1710,7 +1840,7 @@ class PortListView(ctk.CTkFrame):
 
         # Update button states
         self.release_btn.configure(state="normal")
-        self.force_kill_btn.configure(state="normal")
+        self.more_btn.configure(state="normal")
 
         # Set selected_port to first selected for backwards compatibility
         if self.selected_ports_list:
@@ -1920,7 +2050,7 @@ class PortListView(ctk.CTkFrame):
         # Update button states
         if self.selected_indices:
             self.release_btn.configure(state="normal")
-            self.force_kill_btn.configure(state="normal")
+            self.more_btn.configure(state="normal")
             if self.selected_ports_list:
                 self.selected_port = self.selected_ports_list[0]
 
@@ -1943,7 +2073,7 @@ class PortListView(ctk.CTkFrame):
         # Update button states
         if not self.selected_indices:
             self.release_btn.configure(state="disabled")
-            self.force_kill_btn.configure(state="disabled")
+            self.more_btn.configure(state="disabled")
             self.selected_port = None
         elif self.selected_ports_list:
             self.selected_port = self.selected_ports_list[0]
@@ -1956,7 +2086,7 @@ class PortListView(ctk.CTkFrame):
         self.selected_port = None
         self.selected_row_frame = None
         self.release_btn.configure(state="disabled")
-        self.force_kill_btn.configure(state="disabled")
+        self.more_btn.configure(state="disabled")
         self._update_selection_count()
 
     def _on_select_process(self, event=None):
@@ -2123,91 +2253,166 @@ class PortListView(ctk.CTkFrame):
         # Update button states
         if self.selected_indices:
             self.release_btn.configure(state="normal")
-            self.force_kill_btn.configure(state="normal")
+            self.more_btn.configure(state="normal")
             if self.selected_ports_list:
                 self.selected_port = self.selected_ports_list[0]
 
+    def _release_targets(self) -> List[Dict[str, Any]]:
+        """The ports the release card and the release act on: every selected port."""
+        if len(self.selected_ports_list) > 1:
+            return list(self.selected_ports_list)
+        return [self.selected_port] if self.selected_port else []
+
+    def _risk_level(self, port: Dict[str, Any]) -> Optional[str]:
+        """The classifier's risk level for a port, or None if it cannot be worked out."""
+        try:
+            return self.classifier.classify(port)
+        except Exception:
+            return None
+
     def _on_release_click(self):
-        """Handle release button click."""
-        if not self.selected_port:
+        """Release button: ask inline in the side panel, not in a popup. Covers one port or all selected."""
+        targets = self._release_targets()
+        if not targets:
             return
+        levels = [self._risk_level(port) for port in targets]
 
-        # Show confirmation dialog before port release
-        from ..components.dialogs import ConfirmationDialog
+        self._confirm_ports = targets  # The card is for these ports only
+        if len(targets) == 1:
+            lines = release_confirm_lines(targets[0], levels[0])
+            button = release_button_text(levels[0])
+        else:
+            lines = batch_confirm_lines(targets, levels)
+            button = release_many_button_text(levels, len(targets))
+        self.confirm_text.configure(text="\n".join(lines))
+        self.confirm_release_btn.configure(text=button)
+        self.confirm_frame.pack(fill="x", padx=14, pady=(0, 8), before=self.release_btn)
 
-        process_name = self.selected_port.get("process", "Unknown")
-        port_num = self.selected_port.get("port", "?")
-        pid = self.selected_port.get("pid", "?")
+    def _hide_release_confirm(self):
+        """Hide the inline confirm card (cancel, selection change, or Force Kill)."""
+        self._confirm_ports = None
+        self.confirm_frame.pack_forget()
 
-        # Create and display confirmation dialog
-        self.confirmation_dialog = ConfirmationDialog(
-            self.winfo_toplevel(),
-            title="Confirm Port Release",
-            message=f"Are you sure you want to release port {port_num}?",
-            process_name=f"{process_name} (PID: {pid})",
-            on_confirm=self._do_release,
-            on_cancel=self._on_dialog_cancel,
-        )
+    def _confirm_release(self):
+        """The user confirmed in the side panel: release the ports the card was opened for."""
+        targets = self._release_targets()
+        confirmed = self._confirm_ports or []
+        same = len(confirmed) == len(targets) and all(a is b for a, b in zip(confirmed, targets))
+        self._hide_release_confirm()
+        if not same:
+            return  # Selection moved on: never release a different port
+        self._do_release()
 
-    def _do_release(self):
-        """Execute the port release after confirmation."""
-        if not self.selected_port:
-            return
+    def _show_result(self, text: str):
+        """Show the result of the last successful release under the list (replaces the success popup)."""
+        self.result_label.configure(text=text, text_color="#6FD39A")
 
+    def _release_one(self, pid: int, process_name: str):
+        """Release one program (every port it holds). Returns (state, message, commands_tried).
+
+        state is "verified" (the program has stopped), "unverified" (the command ran but the
+        program may still be running) or "failed".
+        """
         from ..services.port_releaser import PortReleaser
-        from ..components.dialogs import ErrorDialog, SuccessDialog, WarningDialog, ProgressDialog
 
-        pid = self.selected_port.get("pid", 0)
-        port_num = self.selected_port.get("port", "")
-        process_name = self.selected_port.get("process", "")
-
-        # Show progress dialog
-        self.progress_dialog = ProgressDialog(
-            self.winfo_toplevel(),
-            title="Releasing Port",
-            message=f"Releasing port {port_num}",
-        )
-        self.progress_dialog.set_status(f"Terminating {process_name} (PID: {pid})")
-        self.winfo_toplevel().update()
-
-        # Create releaser and attempt primary method
         releaser = PortReleaser()
         success, message, commands_tried = releaser.release(pid, process_name)
-
-        # Close progress dialog
-        self.progress_dialog.close()
-
-        # Send the primary command (first one tried) to CLI panel
-        if commands_tried and self.on_command:
-            # Send the first (primary) command to CLI panel
-            self.on_command(commands_tried[0])
-
-            # If multiple commands were tried, send them all for history
-            for cmd in commands_tried[1:]:
+        if self.on_command:
+            for cmd in commands_tried:  # Shown in the CLI panel and its history
                 self.on_command(cmd)
+        if not success:
+            return "failed", message, commands_tried
+        if releaser.verify_release(pid):
+            return "verified", message, commands_tried
+        return "unverified", message, commands_tried
 
-        if success:
-            # Post-release verification: confirm the process is actually terminated
-            verified = releaser.verify_release(pid)
+    def _do_release(self):
+        """Release the ports the card was confirmed for, then show one result."""
+        from ..components.dialogs import ErrorDialog, WarningDialog
 
-            if verified:
-                # Show success dialog with refresh callback on close
-                SuccessDialog(
-                    self.winfo_toplevel(),
-                    title="Port Released",
-                    message=f"Port {port_num} has been released successfully.",
-                    details=f"Process '{process_name}' (PID: {pid}) was terminated and verified.",
-                    on_close=self._on_release_complete,
-                )
-            else:
-                # Show warning - command succeeded but process may still be running
-                WarningDialog(
-                    self.winfo_toplevel(),
-                    title="Release Unverified",
-                    message=f"Port {port_num} release command executed, but verification failed.",
-                    warning_details=f"Process '{process_name}' (PID: {pid}) may still be running. Try refreshing the port list.",
-                    on_proceed=self._on_release_complete,
-                )
+        targets = self._release_targets()
+        if not targets:
+            return
+
+        # Progress shows in the side panel (no popup)
+        if len(targets) == 1:
+            port = targets[0]
+            progress = (f"Releasing port {port.get('port', '')}...\n"
+                        f"Terminating {port.get('process', '')} (PID: {port.get('pid', 0)})")
+        else:
+            progress = f"Releasing {len(targets)} ports..."
+        self.detail_body.configure(text=progress)
+        self.winfo_toplevel().update()
+
+        # One release per program: ports held by the same program are released together
+        outcomes = []  # (port, state, message, commands_tried)
+        for pid, ports in group_targets_by_pid(targets).items():
+            state, message, commands = self._release_one(pid, ports[0].get("process", ""))
+            outcomes += [(port, state, message, commands) for port in ports]
+        self._update_detail_panel()
+
+        if len(targets) == 1:
+            self._finish_single_release(*outcomes[0])
+            return
+
+        released = [o for o in outcomes if o[1] == "verified"]
+        not_released = [o for o in outcomes if o[1] != "verified"]
+        self._on_release_complete()
+        if not_released:
+            # Keep the ports that still need releasing selected, so the user can release them again
+            self._select_ports([o[0] for o in not_released])
+        if released:
+            numbers = ", ".join(str(o[0].get("port", "?")) for o in released)
+            self._show_result(f"Released {len(released)} ports: {numbers}. Checked: the programs have stopped.")
+        if not_released:
+            details = []
+            for port, state, message, _ in not_released:
+                reason = "may still be running" if state == "unverified" else (message or "failed")
+                details.append(f"Port {port.get('port', '?')} ({port.get('process', '')}): {reason}")
+            ErrorDialog(
+                self.winfo_toplevel(),
+                title="Some Ports Not Released",
+                message=f"{len(not_released)} of {len(targets)} ports were not released.",
+                error_details="\n".join(details),
+            )
+
+    def _select_ports(self, ports: List[Dict[str, Any]]):
+        """Select the rows of these ports (after a refresh), so they can be acted on again."""
+        indices = indices_of_ports(self.filtered_ports, ports)
+        if not indices:
+            return
+        self.selected_indices = indices
+        self.last_selected_index = min(indices)  # The shift-click anchor starts at the first selected row
+        for idx in indices:
+            if idx in self.row_frames:
+                self.row_frames[idx].configure(fg_color="#2196F3")
+        self._update_selected_ports_list()
+        self._update_selection_count()
+        self.release_btn.configure(state="normal")
+        self.more_btn.configure(state="normal")
+        self.selected_port = self.selected_ports_list[0]
+
+    def _finish_single_release(self, port: Dict[str, Any], state: str, message: str, commands_tried: List[str]):
+        """The result of releasing one port: success line, or the same dialogs as before."""
+        from ..components.dialogs import ErrorDialog, WarningDialog
+
+        pid = port.get("pid", 0)
+        port_num = port.get("port", "")
+        process_name = port.get("process", "")
+
+        if state == "verified":
+            self._on_release_complete()
+            self._show_result(
+                f"Released port {port_num} ({process_name}, PID {pid}). Checked: the program has stopped.",
+            )
+        elif state == "unverified":
+            WarningDialog(
+                self.winfo_toplevel(),
+                title="Release Unverified",
+                message=f"Port {port_num} release command executed, but verification failed.",
+                warning_details=f"Process '{process_name}' (PID: {pid}) may still be running. Try refreshing the port list.",
+                on_proceed=self._on_release_complete,
+            )
         else:
             # Build detailed error message with context and suggestions
             error_message = f"Failed to release port {port_num} ({process_name}, PID: {pid})."
@@ -2270,19 +2475,16 @@ class PortListView(ctk.CTkFrame):
         # Dialog is already destroyed by the dialog itself
         pass
 
-    def _on_refresh_click(self):
-        """Handle refresh button click."""
-        if self.on_refresh_click:
-            self.on_refresh_click()
-
     def _on_release_complete(self):
         """Handle cleanup and refresh after successful port release/force kill."""
-        # Refresh the list to show updated ports
-        self.refresh()
-        # Clear selection since port may be gone
+        # Clear selection first: the refresh would otherwise restore the old row index,
+        # which now points at a different port
+        self._clear_selection_highlighting()
         self.selected_port = None
+        self.refresh()
+        self._hide_release_confirm()
         self.release_btn.configure(state="disabled")
-        self.force_kill_btn.configure(state="disabled")
+        self.more_btn.configure(state="disabled")
         # Trigger main window refresh if callback is available
         if self.on_port_released:
             self.on_port_released()
@@ -2291,6 +2493,7 @@ class PortListView(ctk.CTkFrame):
         """Handle force kill button click - shows prominent warning dialog."""
         if not self.selected_port:
             return
+        self._hide_release_confirm()  # The release card and Force Kill never show at once
 
         from ..components.dialogs import ForceKillWarningDialog
 
@@ -2384,12 +2587,44 @@ class PortListView(ctk.CTkFrame):
     def _clear_filters(self):
         """Clear all filters."""
         self.search_var.set("")
-        self.protocol_var.set("All")
-        self.interface_var.set("All")
-        self.time_filter_var.set("All time")
-        self.category_var.set("All Categories")
-        self.favorites_filter_var.set("All Ports")
+        self.protocol_var.set(SECONDARY_FILTER_DEFAULTS["protocol"])
+        self.interface_var.set(SECONDARY_FILTER_DEFAULTS["interface"])
+        self.time_filter_var.set(SECONDARY_FILTER_DEFAULTS["time"])
+        self.category_var.set(SECONDARY_FILTER_DEFAULTS["category"])
+        self.favorites_filter_var.set(SECONDARY_FILTER_DEFAULTS["favorites"])
         self.owner_filter_var.set(OWNER_FILTERS[0])
+        self._apply_filters()
+
+    def _toggle_more_filters(self):
+        """Show or hide the row of secondary filters (behind the Filters button)."""
+        self.more_filters_open = not self.more_filters_open
+        if self.more_filters_open:
+            self.more_filters_frame.grid()
+        else:
+            self.more_filters_frame.grid_remove()
+        self._update_more_filters_button()
+
+    def _update_more_filters_button(self):
+        """Label the Filters button with how many hidden filters are set, so none hides silently."""
+        set_count = count_set_secondary_filters({
+            "protocol": self.protocol_var.get(),
+            "interface": self.interface_var.get(),
+            "time": self.time_filter_var.get(),
+            "category": self.category_var.get(),
+            "favorites": self.favorites_filter_var.get(),
+        })
+        label = "Hide filters" if self.more_filters_open else "Filters"
+        if set_count:
+            label += f" ({set_count})"
+        self.more_filters_btn.configure(text=label)
+
+    def _reset_more_filters(self):
+        """Set only the secondary filters back to their defaults; search, Owner and Risk stay as they are."""
+        self.protocol_var.set(SECONDARY_FILTER_DEFAULTS["protocol"])
+        self.interface_var.set(SECONDARY_FILTER_DEFAULTS["interface"])
+        self.time_filter_var.set(SECONDARY_FILTER_DEFAULTS["time"])
+        self.category_var.set(SECONDARY_FILTER_DEFAULTS["category"])
+        self.favorites_filter_var.set(SECONDARY_FILTER_DEFAULTS["favorites"])
         self._apply_filters()
 
     def select_port(self, port_num: int, pid: int):
@@ -2402,11 +2637,11 @@ class PortListView(ctk.CTkFrame):
             port_num: Port number to select
             pid: Process ID to match
         """
-        self.protocol_var.set("All")
-        self.interface_var.set("All")
-        self.time_filter_var.set("All time")
-        self.category_var.set("All Categories")
-        self.favorites_filter_var.set("All Ports")
+        self.protocol_var.set(SECONDARY_FILTER_DEFAULTS["protocol"])
+        self.interface_var.set(SECONDARY_FILTER_DEFAULTS["interface"])
+        self.time_filter_var.set(SECONDARY_FILTER_DEFAULTS["time"])
+        self.category_var.set(SECONDARY_FILTER_DEFAULTS["category"])
+        self.favorites_filter_var.set(SECONDARY_FILTER_DEFAULTS["favorites"])
         self.risk_level_var.set("All Risks")
         self.owner_filter_var.set(OWNER_FILTERS[0])
         self._apply_filters()
@@ -2425,7 +2660,7 @@ class PortListView(ctk.CTkFrame):
                 self.selected_port = port
                 self.selected_row_frame = self.row_frames.get(i)
                 self.release_btn.configure(state="normal")
-                self.force_kill_btn.configure(state="normal")
+                self.more_btn.configure(state="normal")
                 break
 
     def _on_search_resize_enter(self, event):
@@ -2630,7 +2865,7 @@ class PortListView(ctk.CTkFrame):
         Returns:
             List of category names starting with 'All Categories'
         """
-        options = ["All Categories"]
+        options = [SECONDARY_FILTER_DEFAULTS["category"]]
         if self.custom_categories:
             for cat in self.custom_categories.get_all_categories():
                 options.append(cat.name)
@@ -2644,7 +2879,7 @@ class PortListView(ctk.CTkFrame):
         # Reset to "All Categories" if current selection is no longer valid
         current = self.category_var.get()
         if current not in options:
-            self.category_var.set("All Categories")
+            self.category_var.set(SECONDARY_FILTER_DEFAULTS["category"])
 
     def _on_manage_categories(self):
         """Open the category management dialog."""

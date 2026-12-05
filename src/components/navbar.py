@@ -28,7 +28,7 @@ class NavigationBar(ctk.CTkFrame):
         self.on_refresh = on_refresh
         self.on_help = on_help
 
-        self.active_view: str = "dashboard"
+        self.active_view: str = "port_list"
 
         self._setup_ui()
 
@@ -48,21 +48,22 @@ class NavigationBar(ctk.CTkFrame):
         nav_frame = ctk.CTkFrame(self, fg_color="transparent")
         nav_frame.grid(row=0, column=1, padx=10, pady=5)
 
-        self.dashboard_btn = ctk.CTkButton(
-            nav_frame,
-            text="Dashboard",
-            command=self._on_dashboard_click,
-            width=100,
-        )
-        self.dashboard_btn.grid(row=0, column=0, padx=5)
-
+        # Port List first: it is the start screen
         self.port_list_btn = ctk.CTkButton(
             nav_frame,
             text="Port List",
             command=self._on_port_list_click,
             width=100,
         )
-        self.port_list_btn.grid(row=0, column=1, padx=5)
+        self.port_list_btn.grid(row=0, column=0, padx=5)
+
+        self.dashboard_btn = ctk.CTkButton(
+            nav_frame,
+            text="Dashboard",
+            command=self._on_dashboard_click,
+            width=100,
+        )
+        self.dashboard_btn.grid(row=0, column=1, padx=5)
 
         # Controls frame
         controls_frame = ctk.CTkFrame(self, fg_color="transparent")

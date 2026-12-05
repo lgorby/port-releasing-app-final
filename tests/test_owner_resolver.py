@@ -3,6 +3,8 @@
 from src.services.device_software import find_device_maker
 from src.services.owner_resolver import (
     OWNER_FILTERS,
+    OWNER_SERVICE,
+    OwnerInfo,
     OwnerResolver,
     matches_owner_filter,
     owner_column_text,
@@ -155,3 +157,17 @@ def test_owner_filters():
     assert not matches_owner_filter(device, "Runs from external drive")
     assert matches_owner_filter(None, "All owners")
     assert not matches_owner_filter(None, "Apps")
+
+
+def test_owner_column_text_keeps_type_when_it_fits():
+    info = OwnerInfo(kind=OWNER_SERVICE, label="Internet Connection Sharing")
+    text = owner_column_text(info, max_chars=40)
+    assert text.endswith("(Windows service)")
+    assert len(text) <= 40
+
+
+def test_owner_column_text_fits_narrow_column_even_without_room_for_type():
+    info = OwnerInfo(kind=OWNER_SERVICE, label="Internet Connection Sharing")
+    text = owner_column_text(info, max_chars=12)
+    assert len(text) == 12
+    assert text.endswith("…")
