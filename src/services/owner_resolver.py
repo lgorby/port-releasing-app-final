@@ -136,13 +136,12 @@ def owner_column_text(info: Optional[OwnerInfo], max_chars: Optional[int] = None
     return label + suffix
 
 
-def owner_tooltip_text(info: Optional[OwnerInfo]) -> str:
-    """Hover text: owner, type, maker, file, drive and safety line."""
-    if info is None:
-        return ""
-    lines = [f"Owner: {info.label}", f"Type: {KIND_NAMES[info.kind]}"]
+def owner_detail_lines(info: OwnerInfo) -> List[str]:
+    """The owner facts shared by the hover text and the side panel: owner, type, maker, file, drive."""
+    type_line = f"Type: {KIND_NAMES[info.kind]}"
     if info.device_group:
-        lines[-1] += f" ({info.device_group})"
+        type_line += f" ({info.device_group})"
+    lines = [f"Owner: {info.label}", type_line]
     if info.maker:
         lines.append(f"Made by: {info.maker}")
     if info.path:
@@ -150,6 +149,14 @@ def owner_tooltip_text(info: Optional[OwnerInfo]) -> str:
     if info.drive:
         details = ", ".join(part for part in (info.drive.name, info.drive.bus) if part)
         lines.append(f"Runs from drive {info.drive.letter} ({details})")
+    return lines
+
+
+def owner_tooltip_text(info: Optional[OwnerInfo]) -> str:
+    """Hover text: the owner detail lines, then the safety line."""
+    if info is None:
+        return ""
+    lines = owner_detail_lines(info)
     if info.safety:
         lines.extend(["", info.safety])
     return "\n".join(lines)

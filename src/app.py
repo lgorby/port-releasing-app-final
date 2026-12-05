@@ -395,7 +395,7 @@ class PortManagerApp:
             plv.selected_port = port
             plv.selected_row_frame = row_frame
             plv.release_btn.configure(state="normal")
-            plv.force_kill_btn.configure(state="normal")
+            plv.more_btn.configure(state="normal")
 
             # Send command to CLI panel
             if plv.on_command:
