@@ -6,13 +6,12 @@ returns an empty result, so callers never need to check the platform.
 """
 
 import ctypes
-import platform
 import string
 import struct
 from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
 
-IS_WINDOWS = platform.system() == "Windows"
+from .platform import get_platform
 
 # Windows STORAGE_BUS_TYPE values (winioctl.h)
 BUS_TYPE_NAMES = {
@@ -45,7 +44,7 @@ def read_file_details(path: str) -> Tuple[str, str]:
 
     Returns ("", "") when the file has no details, cannot be read, or not on Windows.
     """
-    if not IS_WINDOWS or not path:
+    if get_platform() != "windows" or not path:
         return ("", "")
     try:
         version = ctypes.windll.version
@@ -132,7 +131,7 @@ def _query_drive(letter: str) -> Tuple[str, str]:
 
 def list_external_drives() -> Dict[str, ExternalDrive]:
     """Map drive letter ("N:") to the drives connected from outside (USB, FireWire, SD)."""
-    if not IS_WINDOWS:
+    if get_platform() != "windows":
         return {}
     drives = {}
     try:
