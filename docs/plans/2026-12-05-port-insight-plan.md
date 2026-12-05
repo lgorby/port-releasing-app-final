@@ -63,9 +63,11 @@ Motivating case: external drives that cannot be ejected. A port does not explain
    eject wording above.
 4. **Side panel**: one pure function `insight_lines(port, owner, level)` returns the text, and the panel
    shows it under the risk text.
-5. **Online lookup (optional, later, off by default)**: details in the Privacy section below.
+5. **Online lookup**: not in this plan (see Decisions below).
 
-## Privacy of online lookup (only if the user turns it on)
+## Privacy of online lookup (not in this plan)
+
+Dropped in the decisions below. The rules that follow apply only if a later plan revisits it.
 
 - Service: a named public service, over HTTPS only. The name is chosen in the task, before any code.
 - What is sent: the port number and protocol. Nothing else: no program name, path, owner, PID, drive,
@@ -100,17 +102,15 @@ Motivating case: external drives that cannot be ejected. A port does not explain
    programs the user sees.
 5. **Long-note layout test**: long notes wrap and do not widen the panel at 1280 px (check the list keeps
    its width and the Safe column stays visible).
-6. **Optional online lookup**: only after the user agrees to the Privacy section.
-7. **Eject spike (optional)**: check Restart Manager on this PC, with and without admin, before any build. It
+6. **Eject spike (approved by the user)**: check Restart Manager on this PC, with and without admin, before any build. It
    uses ctypes against `rstrtmgr.dll` (part of Windows), so it adds no new dependency.
 
-## Open questions for the user
+## Decisions
 
-- Eject help: build the Restart Manager spike later (task 7), or leave eject help out of this plan?
-- Online lookup: keep it off for now (plan says yes), or drop it?
-- Switch memory: the plan makes the online-lookup switch per run only, so nothing is saved. Do you want it
-  remembered between runs instead? That would be an exception to the no-data rule.
-- Is it acceptable that some ports say "No information in the app yet" rather than guess?
+- Eject spike: yes (task 6).
+- Online lookup: dropped for now. Reason: each lookup tells an outside service which port is open on this PC, and an offline table with sources covers the common ports. A later plan can revisit it.
+- Unknown ports: "No information in the app yet." is acceptable.
+- Switch memory: not applicable now that the online lookup is dropped. The per-run rule stays in the Privacy section if it returns.
 
 ## Process
 
