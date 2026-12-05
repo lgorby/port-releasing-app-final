@@ -39,7 +39,9 @@ class PortListView(ctk.CTkFrame):
     COLUMN_CONFIG = {
         "headers": ["", "Port", "Type", "Process", "Owner", "PID", "Age", "Connections", "Safe to release?"],
         "weights": [0, 1, 1, 3, 3, 1, 1, 1, 1],  # Process and Owner columns get more weight for long names
-        "minwidths": [30, 70, 80, 200, 220, 70, 70, 100, 130],  # First column for star icon
+        # Sum is 575 px: at 1280 px the table has about 650 px beside the side panel, and the cells add about 80 px of
+        # padding, so a larger sum cuts off "Safe to release?".
+        "minwidths": [30, 50, 45, 90, 80, 45, 45, 75, 115],  # First column for star icon
     }
 
     # One-line hover help for the column headers (keys are the header names above)
@@ -379,9 +381,9 @@ class PortListView(ctk.CTkFrame):
         # Reset button (Column 10): sets only the hidden filters back to their defaults
         self.reset_more_filters_btn = ctk.CTkButton(
             self.more_filters_frame,
-            text="Reset filters",
+            text="Reset",
             command=self._reset_more_filters,
-            width=100,
+            width=70,
         )
         self.reset_more_filters_btn.grid(row=0, column=10, padx=5, pady=5, sticky="e")
 
@@ -1512,7 +1514,7 @@ class PortListView(ctk.CTkFrame):
 
         # Truncate to fit column width (~30 chars for 200px column)
         col3_width = self.column_widths.get(3, 200)
-        max_chars = max(15, col3_width // self.PIXELS_PER_CHAR)
+        max_chars = max(6, col3_width // self.PIXELS_PER_CHAR)
         truncated = full_process_display
         if len(full_process_display) > max_chars:
             truncated = full_process_display[:max_chars - 1] + "\u2026"
@@ -1538,7 +1540,7 @@ class PortListView(ctk.CTkFrame):
         # Owner in plain words, with maker, file, drive and safety line on hover (column 4)
         owner = port.get("owner")
         col4_width = self.column_widths.get(4, minwidths[4])
-        owner_text = owner_column_text(owner, max_chars=max(15, col4_width // self.PIXELS_PER_CHAR))
+        owner_text = owner_column_text(owner, max_chars=max(6, col4_width // self.PIXELS_PER_CHAR))
         owner_label = ctk.CTkLabel(row_frame, text=owner_text, width=col4_width, anchor="w")
         owner_label.grid(row=0, column=4, padx=5, pady=5, sticky="ew")
         owner_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))

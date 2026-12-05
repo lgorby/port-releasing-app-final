@@ -131,7 +131,10 @@ def owner_column_text(info: Optional[OwnerInfo], max_chars: Optional[int] = None
         suffix = f" ({KIND_NAMES[info.kind]})"
     label = info.label
     if max_chars is not None and len(label) + len(suffix) > max_chars:
-        room = max(1, max_chars - len(suffix) - 1)
+        if len(suffix) + 2 > max_chars:
+            # The type in brackets does not fit either: shorten the whole text
+            return (label + suffix)[:max_chars - 1] + "…"
+        room = max_chars - len(suffix) - 1
         label = label[:room].rstrip() + "…"
     return label + suffix
 
