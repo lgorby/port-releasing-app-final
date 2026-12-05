@@ -123,6 +123,7 @@ class PortListView(ctk.CTkFrame):
 
         # Resizable column state (matching dashboard pattern)
         self.column_widths: Dict[int, int] = {}  # Col index -> width, will be initialized from minwidths
+        self.owner_cells: Dict[int, Any] = {}  # Row index -> (owner label, owner) for the flat view
         self.min_column_width: int = 40  # Minimum width for any column
         self.resize_active: bool = False  # Whether user is dragging a column resize handle
         self.resize_column: Optional[int] = None  # Index of column being resized
@@ -389,14 +390,20 @@ class PortListView(ctk.CTkFrame):
         )
         self.reset_more_filters_btn.grid(row=0, column=10, padx=5, pady=5, sticky="e")
 
-        # Table headers
-        self.headers_frame = ctk.CTkFrame(self)
-        self.headers_frame.grid(row=1, column=0, columnspan=2, sticky="ew", padx=10)
+        # Table area: one horizontal scroll for the header row and the list, so wide columns scroll
+        # inside the left pane instead of running into the side panel. The list scrolls up and down.
+        self.table_host = ctk.CTkScrollableFrame(self, orientation="horizontal")
+        self.table_host.grid(row=2, column=0, sticky="nsew", padx=10, pady=5)  # row 2 is beside the side panel
+        self.table_host.grid_rowconfigure(1, weight=1)
+
+        # Table headers (row 0 of the table area)
+        self.headers_frame = ctk.CTkFrame(self.table_host)
+        self.headers_frame.grid(row=0, column=0, sticky="ew")
         self._create_headers()
 
-        # Scrollable port list
-        self.list_frame = ctk.CTkScrollableFrame(self)
-        self.list_frame.grid(row=2, column=0, sticky="nsew", padx=10, pady=5)
+        # Scrollable port list (row 1 of the table area)
+        self.list_frame = ctk.CTkScrollableFrame(self.table_host)
+        self.list_frame.grid(row=1, column=0, sticky="nsew")
         self.list_frame.grid_columnconfigure(0, weight=1)
 
         # Empty state label
@@ -722,14 +729,32 @@ class PortListView(ctk.CTkFrame):
             # Apply the new width to the grid columns
             self.headers_frame.grid_columnconfigure(column, minsize=self.column_widths[column])
 
-            # Update all row frames to match
+            # Update all row frames to match (the cells and their text are rebuilt on release)
             for row_frame in self.row_frames.values():
                 row_frame.grid_columnconfigure(column, minsize=self.column_widths[column])
 
     def _on_divider_release(self, event, column):
-        """Finish column resize operation - DRY pattern from dashboard."""
+        """Finish column resize operation. Rebuild the header and rows once, so every cell and its text
+        use the new width (CTk labels keep the width they were built with)."""
+        was_resizing = self.resize_active
         self.resize_active = False
         self.resize_column = None
+        if was_resizing:
+            self._create_headers()
+            self._apply_column_width_in_place(column)
+
+    def _apply_column_width_in_place(self, column):
+        """Give the cells of one column their new width without rebuilding the rows.
+        A rebuild takes seconds with many ports, so it froze the window. Owner text is cut again to fit."""
+        width = self.column_widths[column]
+        for frame in [self.headers_frame, *self.row_frames.values()]:
+            for child in frame.grid_slaves(column=column):
+                if isinstance(child, ctk.CTkLabel):
+                    child.configure(width=width)
+        if column == self.COLUMN_CONFIG["headers"].index("Owner"):
+            max_chars = max(6, width // self.PIXELS_PER_CHAR)
+            for label, owner in self.owner_cells.values():
+                label.configure(text=owner_column_text(owner, max_chars=max_chars))
 
     def _sort_ports(self):
         """Sort the filtered_ports based on current sort settings.
@@ -1003,6 +1028,7 @@ class PortListView(ctk.CTkFrame):
 
         # Reset row tracking
         self.row_frames = {}
+        self.owner_cells = {}
         self.group_frames = {}
         self.selected_row_frame = None
         self.selected_indices = set()
@@ -1561,6 +1587,7 @@ class PortListView(ctk.CTkFrame):
         owner_text = owner_column_text(owner, max_chars=max(6, col4_width // self.PIXELS_PER_CHAR))
         owner_label = ctk.CTkLabel(row_frame, text=owner_text, width=col4_width, anchor="w")
         owner_label.grid(row=0, column=4, padx=5, pady=5, sticky="ew")
+        self.owner_cells[index] = (owner_label, owner)
         owner_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
         owner_label.bind("<Button-3>", right_click_handler)
         if owner:
