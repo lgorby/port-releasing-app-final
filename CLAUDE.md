@@ -20,7 +20,9 @@ The full spec (all features and the port classification rules) is in `app_spec.t
 - Install: `python -m venv venv`, then `venv\Scripts\activate`, then `pip install -r requirements.txt`
 - Run: `python main.py` (run as administrator to release system ports)
 - Build: `build.bat`
-- Test: (fill in) - there are no tests yet
+- Test: `venv\Scripts\python -m pytest -q tests`
+- If a `venv\Scripts\*.exe` tool says "Unable to create process" (the venv was made in another folder):
+  `venv\Scripts\python -m pip install --force-reinstall --no-deps pyinstaller pytest pip`
 
 ## Layout
 - `main.py` starts the app; `src/app.py` is the main window

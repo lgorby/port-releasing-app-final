@@ -9,9 +9,9 @@ Port Manager: a Python desktop app (CustomTkinter) that lists network ports in u
 - Install: `python -m venv venv`, then `venv\Scripts\activate`, then `pip install -r requirements.txt`
 - Dev: `python main.py` (run as administrator to release system ports)
 - Build: `build.bat`
-- Test: (fill in)
-- Type-check: (fill in)
-- Lint: (fill in)
+- Test: `venv\Scripts\python -m pytest -q tests`
+- Type-check: none set up
+- Lint: none set up
 
 ## Layout
 - `docs/plans/`, `docs/specs/`: plans and designs
