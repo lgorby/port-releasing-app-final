@@ -41,12 +41,18 @@ Changes to the svchost wording (user approval needed, see section 7):
 
 Rules:
 - **Risk level**: only `classifier.py` sets it. Table text never sets or changes it.
-- **Conflict check (fixed phrase list)**: a table text is hidden when the level is Critical and the text contains
-  any phrase in `FORBIDDEN_FOR_CRITICAL` = ["safe to close", "safe to release", "can be closed", "can be released",
-  "ok to close", "ok to release"] (case-insensitive). The check is a pure function `text_conflicts(text, level)`.
-  For Safe and Caution levels no check is made. A hidden text is replaced by "Not known from the app yet."
-  Test case: a Critical port whose table entry says "Safe to close." shows "Not known from the app yet." and
-  not the text.
+- **Conflict check (fixed phrase list)**: a table text is hidden when the level is Caution or Critical and the text
+  contains any phrase in `FORBIDDEN_FOR_CAUTION_OR_CRITICAL` = ["safe to close", "safe to release", "can be closed",
+  "can be released", "ok to close", "ok to release"] (case-insensitive). Safe is the only level where that wording
+  is allowed. The check is a pure function `text_conflicts(text, level)`. A hidden text is replaced by
+  "Not known from the app yet."
+  Test case A: a Critical port whose table entry says "Safe to close." shows "Not known from the app yet."
+  Test case B: a Caution port whose table entry says "Safe to close." shows "Not known from the app yet."
+  Test case C: a Safe port with the same text shows the text.
+  Shipped-data test: a test runs `text_conflicts` over every entry in the real `port_knowledge.py` table, with the
+  level the classifier gives that entry's port (for a port with no single level, the highest level that
+  applies). It fails if any entry is hidden, so no shipped text uses a listed phrase where it would be hidden.
+  The phrase list only catches exact wording; the review of each new entry (task 1) checks the meaning too.
 
 ## 2. Data
 
@@ -93,8 +99,9 @@ rights, on this PC.
 - Unknown port: "No information in the app yet.", no guess.
 - svchost port 53: table entry and program note both shown, each once, in that order; the program note has only the
   "do not release" bullet; the port-53 entry carries the networking/DHCP line.
-- Critical port never shows a "safe to close" line (conflict check, case above).
-- Table text that conflicts with the level is hidden (`text_conflicts` unit tests for each phrase).
+- Caution and Critical ports never show a "safe to close" line (test cases A and B above). Safe ports may (case C).
+- `text_conflicts` unit tests for each phrase at Caution and Critical.
+- Shipped-data test: no entry in the real table is hidden by its port's level (see section 1).
 - Entry without `effect_on_close` shows "Not known from the app yet."
 - Drive note: the drive letter appears once in the panel (the owner line); unit tests with a fake drive map.
 - Long notes wrap and do not widen the side panel at 1280 px (the list keeps its width; the Safe column stays visible).
