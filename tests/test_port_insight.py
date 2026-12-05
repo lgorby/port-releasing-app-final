@@ -6,6 +6,7 @@ import pytest
 
 from src.services import port_insight
 from src.services.classifier import PortClassifier
+from src.services.owner_resolver import OWNER_APP, OWNER_SYSTEM
 from src.services.port_insight import (
     DYNAMIC_SENTENCE,
     FORBIDDEN_FOR_CAUTION_OR_CRITICAL,
@@ -16,6 +17,7 @@ from src.services.port_insight import (
 from src.services.port_knowledge import (
     NOT_KNOWN,
     PORT_ENTRIES,
+    PORT_GROUP_NOTES,
     PROGRAM_NOTES,
     SVCHOST_NOT_TO_RELEASE,
     PortEntry,
@@ -161,3 +163,49 @@ def test_udp_5353_shows_its_entry_not_the_dynamic_sentence():
 
 def test_protocol_is_matched_case_insensitively():
     assert insight_lines(53, "udp", SVCHOST, "critical", False) == insight_lines(53, "UDP", SVCHOST, "critical", False)
+
+
+# --- Port group note (networking line for ports 53, 67, 68 and 137-139) ---
+
+GROUP_NOTE = PORT_GROUP_NOTES[0][1]
+
+
+def test_group_note_has_no_dhcp_word_on_any_port():
+    assert "DHCP" not in GROUP_NOTE
+
+
+def test_group_note_shown_once_after_program_note_for_svchost_port_53():
+    lines = insight_lines(53, "UDP", SVCHOST, "critical", False)
+    assert lines.count(GROUP_NOTE) == 1
+    assert lines.index(GROUP_NOTE) > lines.index(SVCHOST_NOT_TO_RELEASE)
+
+
+def test_third_party_program_on_port_53_gets_no_windows_claim():
+    lines = insight_lines(53, "UDP", "dnstool.exe", "critical", False, owner_kind=OWNER_APP)
+    assert GROUP_NOTE not in lines
+    assert "Windows networking" not in " ".join(lines)
+
+
+def test_third_party_program_on_port_137_gets_no_group_note():
+    lines = insight_lines(137, "UDP", "someapp.exe", "critical", False, owner_kind=OWNER_APP)
+    assert GROUP_NOTE not in lines
+
+
+def test_windows_owner_kind_gets_group_note_on_port_137():
+    lines = insight_lines(137, "UDP", "someservice.exe", "critical", False, owner_kind=OWNER_SYSTEM)
+    assert lines.count(GROUP_NOTE) == 1
+
+
+def test_system_process_name_gets_group_note_on_port_139():
+    lines = insight_lines(139, "TCP", "System", "critical", False)
+    assert lines.count(GROUP_NOTE) == 1
+
+
+def test_group_note_not_shown_for_port_outside_the_group():
+    lines = insight_lines(22, "TCP", "", "critical", False)
+    assert GROUP_NOTE not in lines
+
+
+def test_group_note_is_not_mistaken_for_dynamic_note_without_program_note():
+    # A dynamic port in no group, with no note, shows no information alone
+    assert insight_lines(59445, "UDP", "", "safe", True) == [NO_INFORMATION]

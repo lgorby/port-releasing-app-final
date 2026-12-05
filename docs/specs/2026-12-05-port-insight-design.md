@@ -171,3 +171,16 @@ IPsec NAT-T) are checked against their own URLs before they are listed.
 **Research list.** Dynamic ports on this PC (for example 49664–49669, 56377–56379, 59445–59466, 63005–63018) are not
 researched by number. Fixed (port, protocol) pairs are researched when they are seen on this PC, whether or not the
 number is in the dynamic range.
+
+## 10. Decisions made during tasks 1-2 (recorded 2026-12-05)
+
+Points 1 and 2 were confirmed by the user on 2026-12-05 (PORT REVIEWER session asked the user directly).
+
+1. **Wording (user's answer: "Drop 'DHCP'").** The networking line no longer says DHCP. Ports 53 and 137-139 are not DHCP
+   ports. The line now reads: "Ports 53, 67, 68 and 137–139 are used by Windows networking. Leave them alone."
+2. **Where the line lives (user's answer: "Keep it in the panel").** This departs from section 1, which said the line
+   moves into the port entries. It is kept as a group note (`PORT_GROUP_NOTES` in `port_knowledge.py`), shown after the
+   program note, once per port. The per-port entries carry the facts only; they do not say DHCP.
+3. **Windows only.** The group note says "used by Windows networking", so it is shown only when the program is Windows's
+   own: `svchost.exe`, `System`, or an owner of kind Windows (`is_windows_program` in `port_insight.py`). A third-party
+   program on port 53 gets no group note. Chosen by the PORT REVIEWER (option a), as the way to keep the wording factual.

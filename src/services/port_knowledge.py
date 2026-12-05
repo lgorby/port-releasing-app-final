@@ -8,7 +8,7 @@ Nothing here is read from or written to disk at run time.
 """
 
 from dataclasses import dataclass
-from typing import Dict
+from typing import Dict, FrozenSet, List, Tuple
 
 NOT_KNOWN = "Not known from the app yet."
 CHECKED_DATE = "2026-12-05"
@@ -44,6 +44,12 @@ class PortEntry:
     checked: str                  # ISO date the source was read
     effect_on_close: str = NOT_KNOWN
 
+
+# Port group notes: one note for several ports, shown for any of those ports (see port_insight.py)
+PORT_GROUP_NOTES: List[Tuple[FrozenSet[int], str]] = [
+    (frozenset({53, 67, 68, 137, 138, 139}),
+     "• Ports 53, 67, 68 and 137–139 are used by Windows networking. Leave them alone."),
+]
 
 # Program notes, keyed by the program's file name in lower case (see port_insight.py)
 PROGRAM_NOTES: Dict[str, str] = {

@@ -15,7 +15,8 @@ from ..services.owner_resolver import (
     owner_tooltip_text,
 )
 from ..services.filter_rules import SECONDARY_FILTER_DEFAULTS, count_set_secondary_filters
-from ..services.port_knowledge import SVCHOST_NOT_TO_RELEASE
+from ..services.dynamic_ports import get_dynamic_ranges, is_dynamic_port
+from ..services.port_insight import insight_lines
 from ..services.release_groups import group_targets_by_pid, indices_of_ports
 from ..services.release_wording import (
     RISK_SENTENCES,
@@ -31,14 +32,6 @@ if TYPE_CHECKING:
     from ..services.vulnerability_db import VulnerabilityDatabase
     from ..services.custom_categories import CustomCategoriesService
     from ..services.favorites import FavoritesService
-
-
-# Shown in the side panel for svchost.exe ports (Windows' shared service host)
-SVCHOST_PROCESS = "svchost.exe"
-SVCHOST_NOTES = [
-    SVCHOST_NOT_TO_RELEASE,  # Same text as the program note in port_knowledge.py
-    "• Ports 53, 67, 68 and 137–139 are used by Windows networking and DHCP. Leave them alone.",  # Task 2 moves this into the port entries
-]
 
 
 class PortListView(ctk.CTkFrame):
@@ -530,6 +523,15 @@ class PortListView(ctk.CTkFrame):
         finally:
             more_menu.grab_release()
 
+    def _insight_lines_for(self, port: Dict[str, Any], level: Optional[str]) -> List[str]:
+        """The plain notes for one port (table entry, program note, group note). Logic lives in port_insight."""
+        protocol = port.get("protocol") or ""
+        number = port.get("port")
+        dynamic = isinstance(number, int) and is_dynamic_port(number, protocol, get_dynamic_ranges())
+        owner = port.get("owner")
+        return insight_lines(number, protocol, port.get("process") or "", level, dynamic,
+                             owner_kind=owner.kind if owner else None)
+
     def _update_detail_panel(self):
         """Fill the side panel from the selected port. Runs on every selection change."""
         if getattr(self, "detail_title", None) is None:
@@ -555,8 +557,7 @@ class PortListView(ctk.CTkFrame):
         lines.append(f"Risk: {RISK_SENTENCES.get(level, 'Risk not known')}")
         if owner and owner.safety:
             lines += ["", owner.safety]
-        if (port.get("process") or "").lower() == SVCHOST_PROCESS:
-            lines += [""] + SVCHOST_NOTES
+        lines += [""] + self._insight_lines_for(port, level)
         others = len(self.selected_indices) - 1
         if others > 0:
             lines += ["", f"{others} more port(s) selected"]
