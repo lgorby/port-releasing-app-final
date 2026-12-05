@@ -124,7 +124,7 @@ rights, on this PC.
    checked against sources. Every entry still needs `source` and `checked`. The count is set by that research,
    not fixed in advance.
 
-## 9. Dynamic ports (added after the PC inventory; pending reviewer and user approval)
+## 9. Dynamic ports (approved by the user)
 
 **Range.** A dynamic (ephemeral) port is one whose number lies in the Windows dynamic port range for the protocol it
 uses. The bounds are read once at start with `netsh int ipv4 show dynamicport tcp` and `... udp` (no admin rights).
