@@ -126,33 +126,48 @@ rights, on this PC.
 
 ## 9. Dynamic ports (added after the PC inventory; pending reviewer and user approval)
 
-**Range.** A dynamic (ephemeral) port is one in the Windows dynamic port range for its protocol. The bounds are
-read once at start with `netsh int ipv4 show dynamicport tcp` and `... udp` (no admin rights needed). If that read
-fails, the fallback is IANA 49152–65535. On the inventory PC: TCP 1024–65534, UDP 49152–65535. Because the TCP range
-starts at 1024, the check is per protocol: a TCP port is dynamic only inside the TCP range, a UDP port only inside
-the UDP range.
+**Range.** A dynamic (ephemeral) port is one whose number lies in the Windows dynamic port range for the protocol it
+uses. The bounds are read once at start with `netsh int ipv4 show dynamicport tcp` and `... udp` (no admin rights).
+Parsing: take the "Start Port" and "Number of Ports" values from each output; the end is start + count − 1. If either
+line is missing, a value is not a whole number, the count is below 1, or the end is above 65535, the read fails and the
+fallback range 49152–65535 is used for that protocol. Sample output used in tests (from the inventory PC): TCP start
+1024, count 64511 (1024–65534); UDP start 49152, count 16384 (49152–65535). The check is per protocol.
 
-**Panel wording.** A dynamic port with no table entry shows, once, before the program and owner notes:
-"This port is picked by the program when it starts, so the number can change between runs. The program note below says what it is."
-It is not a table note and is not stored in the table.
+**Table rule (replaces the earlier rule).** A table entry is keyed by an exact (port, protocol) pair. A service can
+listen on a number that is also in the dynamic range, so an entry is allowed even when its number is inside the range.
+Duplicate (port, protocol) pairs are not allowed. Example: a UDP entry for 5353 (mDNS text) and a TCP listener on 5353
+(no entry, dynamic range) are two different cases; the TCP one shows the dynamic sentence and no table text.
 
-**Stacking order** for a dynamic port: dynamic wording, then program note, then owner note, each once. A dynamic port
-with no program or owner note shows the dynamic wording and then "No information in the app yet."
+**Which note shows for a port.**
+1. If the (port, protocol) pair has a table entry, the entry is shown (note a).
+2. Otherwise, if the port is in its protocol's dynamic range, the dynamic sentence is shown first.
+3. Then the program note (b) and owner note (c), when they exist, each once.
+4. If there is no table entry, no program note and no owner note, "No information in the app yet." is shown alone, whether or not the port is dynamic.
+The dynamic sentence therefore appears only together with at least one program or owner note, because it refers to
+"the note below".
 
-**Risk.** The level comes only from the classifier, exactly as for fixed ports. A dynamic port held by a system
-process (lsass, services, svchost) still shows the "do not release" program note.
+**Panel wording.** One fixed sentence: "This port is picked by the program or the system when it starts, so the number
+can change between runs. The note below says what it is." It is not a table note and is not stored in the table.
 
-**Table rule.** Entries are exact (port, protocol) pairs only; no table entry may use a range. A test fails if any
-entry's port lies inside the dynamic range for its own protocol. Example: a UDP entry for 5353 is allowed; a TCP
-entry for 5353 is not, because 5353 is inside the TCP dynamic range on this PC.
+**Risk.** The level comes only from the classifier, exactly as for fixed ports. A dynamic port held by a system process
+(lsass, services, svchost) still shows the "do not release" program note.
 
-**Forbidden-phrase rule.** It applies to program and owner text too, for Caution and Critical ports.
+**Forbidden-phrase rule.** It applies to table, program and owner text, for Caution and Critical ports.
 
-**Tests (added).**
-- (a) A dynamic port with no entry shows the dynamic wording, then the program note, then the owner note, each once.
-- (b) The shipped-data test still passes, and a new test fails if an entry's port is inside its own protocol's dynamic range.
-- (c) The forbidden-phrase rule catches "safe to close" in program and owner text for Caution and Critical ports.
-- (d) If `netsh` fails, the fallback range 49152–65535 is used.
+**Research check.** Each research entry is a (port, protocol) pair. The source must show that protocol. For example,
+3389 is RDP over TCP; a source that describes only UDP for it does not support a TCP entry. Ports 500 and 4500 (IKE and
+IPsec NAT-T) are checked against their own URLs before they are listed.
+
+**Tests (replaces earlier test (b)).**
+- (a) A dynamic port with no entry shows the dynamic sentence, then the program note, then the owner note, each once.
+- (b) Shipped data: every entry has a unique (port, protocol) pair, and a source and checked date. A listener on TCP 5353
+  with no entry shows the dynamic sentence and no table text; UDP 5353 shows its entry.
+- (c) The forbidden-phrase rule catches "safe to close" in table, program and owner text for Caution and Critical ports.
+- (d) netsh parsing: the sample output above gives the two ranges; output with a missing line, a non-number, a count of 0,
+  or an end above 65535 gives the fallback 49152–65535 for that protocol.
+- (e) A port with no table entry, no program note and no owner note shows "No information in the app yet." alone,
+  including a dynamic port.
 
 **Research list.** Dynamic ports on this PC (for example 49664–49669, 56377–56379, 59445–59466, 63005–63018) are not
-in the research list. The fixed ports to research are the ones outside the dynamic range for their protocol.
+researched by number. Fixed (port, protocol) pairs are researched when they are seen on this PC, whether or not the
+number is in the dynamic range.
