@@ -31,6 +31,9 @@ class PortListView(ctk.CTkFrame):
         "minwidths": [30, 70, 80, 200, 220, 70, 70, 50, 80],  # First column for star icon
     }
 
+    # Rough width of one character in pixels, used to shorten long text so it fits its column
+    PIXELS_PER_CHAR = 7
+
     # Column config for grouped view (without Process column as it's in the group header)
     GROUPED_COLUMN_CONFIG = {
         "headers": ["", "", "Port", "Protocol", "PID", "Age", "Conns", "Status"],
@@ -1387,7 +1390,7 @@ class PortListView(ctk.CTkFrame):
 
         # Truncate to fit column width (~30 chars for 200px column)
         col3_width = self.column_widths.get(3, 200)
-        max_chars = max(15, col3_width // 7)  # Approximate chars per pixel
+        max_chars = max(15, col3_width // self.PIXELS_PER_CHAR)
         truncated = full_process_display
         if len(full_process_display) > max_chars:
             truncated = full_process_display[:max_chars - 1] + "\u2026"
@@ -1413,7 +1416,7 @@ class PortListView(ctk.CTkFrame):
         # Owner in plain words, with maker, file, drive and safety line on hover (column 4)
         owner = port.get("owner")
         col4_width = self.column_widths.get(4, minwidths[4])
-        owner_text = owner_column_text(owner, max_chars=max(15, col4_width // 7))  # Approximate chars per pixel
+        owner_text = owner_column_text(owner, max_chars=max(15, col4_width // self.PIXELS_PER_CHAR))
         owner_label = ctk.CTkLabel(row_frame, text=owner_text, width=col4_width, anchor="w")
         owner_label.grid(row=0, column=4, padx=5, pady=5, sticky="ew")
         owner_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
