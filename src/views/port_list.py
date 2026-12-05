@@ -15,6 +15,7 @@ from ..services.owner_resolver import (
     owner_tooltip_text,
 )
 from ..services.filter_rules import SECONDARY_FILTER_DEFAULTS, count_set_secondary_filters
+from ..services.port_knowledge import SVCHOST_NOT_TO_RELEASE
 from ..services.release_groups import group_targets_by_pid, indices_of_ports
 from ..services.release_wording import (
     RISK_SENTENCES,
@@ -35,8 +36,8 @@ if TYPE_CHECKING:
 # Shown in the side panel for svchost.exe ports (Windows' shared service host)
 SVCHOST_PROCESS = "svchost.exe"
 SVCHOST_NOTES = [
-    "• Don't release svchost ports to \"clean up\". Windows will often restart them, and some of the services are needed for networking and sign-in.",
-    "• Ports 53, 67, 68 and 137–139 are used by Windows networking and DHCP. Leave them alone.",
+    SVCHOST_NOT_TO_RELEASE,  # Same text as the program note in port_knowledge.py
+    "• Ports 53, 67, 68 and 137–139 are used by Windows networking and DHCP. Leave them alone.",  # Task 2 moves this into the port entries
 ]
 
 
