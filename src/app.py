@@ -59,8 +59,8 @@ class PortManagerApp:
         # Setup UI
         self._setup_ui()
 
-        # Show dashboard by default
-        self.show_dashboard()
+        # Show the port list by default
+        self.show_port_list()
 
     def _setup_ui(self):
         """Set up the main UI layout."""
@@ -177,7 +177,6 @@ class PortManagerApp:
                 favorites_service=self.favorites_service,
                 on_command=self._add_command_to_history,
                 on_port_released=self.refresh_data,
-                on_refresh_click=self.refresh_data,
             )
 
         self.port_list_view.grid(row=0, column=0, sticky="nsew")

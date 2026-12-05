@@ -51,7 +51,6 @@ class PortListView(ctk.CTkFrame):
         favorites_service: "FavoritesService" = None,
         on_command: Optional[Callable[[str], None]] = None,
         on_port_released: Optional[Callable[[], None]] = None,
-        on_refresh_click: Optional[Callable[[], None]] = None,
         **kwargs
     ):
         """Initialize the port list view."""
@@ -64,7 +63,6 @@ class PortListView(ctk.CTkFrame):
         self.favorites_service = favorites_service
         self.on_command = on_command
         self.on_port_released = on_port_released
-        self.on_refresh_click = on_refresh_click
 
         self.ports: List[Dict[str, Any]] = []
         self.filtered_ports: List[Dict[str, Any]] = []
@@ -267,17 +265,6 @@ class PortListView(ctk.CTkFrame):
             font=ctk.CTkFont(size=12),
         )
         self.count_label.grid(row=1, column=10, padx=10, pady=5, sticky="e")
-
-        # Refresh button - Row 1, Column 11
-        self.refresh_btn = ctk.CTkButton(
-            self.filter_frame,
-            text="⟲",
-            command=self._on_refresh_click,
-            width=35,
-            height=28,
-            font=ctk.CTkFont(size=14),
-        )
-        self.refresh_btn.grid(row=1, column=11, padx=(5, 10), pady=5)
 
         # ========== ROW 2: SECONDARY FILTERS (Time, Category, Favorites, Risk) ==========
 
@@ -2269,11 +2256,6 @@ class PortListView(ctk.CTkFrame):
         """Handle dialog cancel."""
         # Dialog is already destroyed by the dialog itself
         pass
-
-    def _on_refresh_click(self):
-        """Handle refresh button click."""
-        if self.on_refresh_click:
-            self.on_refresh_click()
 
     def _on_release_complete(self):
         """Handle cleanup and refresh after successful port release/force kill."""
