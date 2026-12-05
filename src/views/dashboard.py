@@ -14,6 +14,20 @@ if TYPE_CHECKING:
     from ..services.vulnerability_db import VulnerabilityDatabase
 
 
+# Alert panel colours: muted, so the list reads as calm. Severity is shown by an accent colour on the reason line.
+ALERT_PANEL_BG = "#22262E"
+ALERT_TITLE = "#D5DAE3"
+ALERT_ITEM_BG = "#2C323C"
+ALERT_ITEM_HOVER = "#363D4A"
+ALERT_TEXT = "#E3E7EE"
+ALERT_REASON = "#A9B1BE"
+ALERT_CRITICAL = "#EF8A8A"
+ALERT_WARNING = "#E0A458"
+ALERT_INFO = "#7AA7D9"
+ALERT_BUTTON_BG = "#3A4150"
+ALERT_BUTTON_HOVER = "#4A5263"
+SEVERITY_ACCENT = {"critical": ALERT_CRITICAL, "high": ALERT_CRITICAL, "medium": ALERT_WARNING, "low": ALERT_INFO}
+
 USAGE_TOP_N = 6  # The usage list shows this many programs
 
 
@@ -145,7 +159,7 @@ class DashboardView(ctk.CTkFrame):
     def _create_alerts_section(self):
         """Create the suspicious ports alerts section."""
         # Container frame for alerts (will be positioned in content container)
-        self.alerts_frame = ctk.CTkFrame(self.content_container, fg_color="#4A1A4E")
+        self.alerts_frame = ctk.CTkFrame(self.content_container, fg_color=ALERT_PANEL_BG)
         self.alerts_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 5))
 
         # Alerts header
@@ -156,7 +170,7 @@ class DashboardView(ctk.CTkFrame):
             self.alerts_header_frame,
             text="Needs a look",
             font=ctk.CTkFont(size=16, weight="bold"),
-            text_color="#E1BEE7",  # Light purple
+            text_color=ALERT_TITLE,
         )
         self.alerts_title.pack(side="left")
 
@@ -167,8 +181,8 @@ class DashboardView(ctk.CTkFrame):
             command=self._dismiss_all_alerts,
             width=100,
             height=28,
-            fg_color="#7B1FA2",
-            hover_color="#9C27B0",
+            fg_color=ALERT_BUTTON_BG,
+            hover_color=ALERT_BUTTON_HOVER,
         )
         self.dismiss_all_btn.pack(side="right", padx=5)
 
@@ -1091,7 +1105,7 @@ class DashboardView(ctk.CTkFrame):
 
     def _create_critical_summary_item(self, index: int):
         """Create the one-line summary of critical ports, with a button that opens them in the list."""
-        item_frame = ctk.CTkFrame(self.alerts_list_frame, fg_color="#3F1A1A", corner_radius=8)
+        item_frame = ctk.CTkFrame(self.alerts_list_frame, fg_color=ALERT_ITEM_BG, corner_radius=8)
         item_frame.grid(row=index, column=0, sticky="ew", pady=3)
         item_frame.grid_columnconfigure(0, weight=1)
 
@@ -1101,14 +1115,14 @@ class DashboardView(ctk.CTkFrame):
             text_frame,
             text=critical_summary_title(self.critical_count),
             font=ctk.CTkFont(size=13, weight="bold"),
-            text_color="#FF8A80",
+            text_color=ALERT_CRITICAL,
             anchor="w",
         ).pack(anchor="w")
         ctk.CTkLabel(
             text_frame,
             text="Review before releasing anything.",
             font=ctk.CTkFont(size=11),
-            text_color="#F4B6B0",
+            text_color=ALERT_REASON,
             anchor="w",
         ).pack(anchor="w")
 
@@ -1149,24 +1163,17 @@ class DashboardView(ctk.CTkFrame):
             explanation = conflict_info.get("explanation", "") if conflict_info else ""
             suggestion = conflict_info.get("suggestion", "") if conflict_info else ""
 
-            # Color scheme based on severity
-            if severity == "high":
-                bg_color = "#880E4F"  # Dark pink for high severity
-                hover_color = "#AD1457"
-            elif severity == "medium":
-                bg_color = "#4A148C"  # Deep purple for medium
-                hover_color = "#6A1B9A"
-            else:
-                bg_color = "#1A237E"  # Dark blue for low severity
-                hover_color = "#283593"
-            text_color = "#FCE4EC"
-            reason_color = "#F48FB1"
+            # Muted colours: the severity shows as the accent colour of the reason line
+            bg_color = ALERT_ITEM_BG
+            hover_color = ALERT_ITEM_HOVER
+            text_color = ALERT_TEXT
+            reason_color = SEVERITY_ACCENT.get(severity, ALERT_INFO)
             icon = "!"
         else:
-            bg_color = "#6A1B9A"  # Purple for suspicious
-            text_color = "#F3E5F5"
-            reason_color = "#CE93D8"
-            hover_color = "#8E24AA"
+            bg_color = ALERT_ITEM_BG
+            text_color = ALERT_TEXT
+            reason_color = ALERT_WARNING
+            hover_color = ALERT_ITEM_HOVER
             reason = self.classifier.get_suspicious_reason(port_num) or "Suspicious port"
             icon = "⚠️"
 
@@ -1344,16 +1351,9 @@ class DashboardView(ctk.CTkFrame):
         remediation = most_severe.get("remediation", "")
         count = vuln_info.get("count", 1)
 
-        # Colors for vulnerability alerts (deep red theme)
-        severity_colors = {
-            "critical": ("#B71C1C", "#FFEBEE", "#FFCDD2", "#D32F2F"),  # bg, text, detail, hover
-            "high": ("#C62828", "#FFEBEE", "#FFCDD2", "#E53935"),
-            "medium": ("#E65100", "#FFF3E0", "#FFE0B2", "#F57C00"),
-            "low": ("#F9A825", "#FFFDE7", "#FFF9C4", "#FBC02D"),
-        }
-        bg_color, text_color, detail_color, hover_color = severity_colors.get(
-            severity, ("#B71C1C", "#FFEBEE", "#FFCDD2", "#D32F2F")
-        )
+        # Muted colours: the CVE description takes the severity accent colour
+        detail_color = SEVERITY_ACCENT.get(severity, ALERT_CRITICAL)
+        bg_color, text_color, hover_color = ALERT_ITEM_BG, ALERT_TEXT, ALERT_ITEM_HOVER
 
         # Alert item frame
         item_frame = ctk.CTkFrame(self.alerts_list_frame, fg_color=bg_color, corner_radius=8)
@@ -1576,11 +1576,11 @@ class DashboardView(ctk.CTkFrame):
         suggestion = anomaly.get("suggestion", "")
         severity = anomaly.get("severity", "warning")
 
-        # Colors for anomaly alerts (orange/amber theme)
-        bg_color = "#E65100"  # Deep orange for anomalies
-        text_color = "#FFF3E0"
-        reason_color = "#FFCC80"
-        hover_color = "#F57C00"
+        # Muted colours for anomaly alerts; the reason line uses the warning accent
+        bg_color = ALERT_ITEM_BG
+        text_color = ALERT_TEXT
+        reason_color = ALERT_WARNING
+        hover_color = ALERT_ITEM_HOVER
         icon = "!"
 
         # Alert item frame
