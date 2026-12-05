@@ -23,13 +23,15 @@ class PortScanner:
     # Class-level cache for first-seen times (shared across instances)
     _first_seen_times: Dict[Tuple[int, str, int], float] = {}
 
-    def __init__(self, win_service_resolver=None):
+    def __init__(self, win_service_resolver=None, owner_resolver=None):
         """Initialize the port scanner.
 
         Args:
             win_service_resolver: Optional WinServiceResolver for resolving Windows service names
+            owner_resolver: Optional OwnerResolver that says in plain words who holds each port
         """
         self.win_service_resolver = win_service_resolver
+        self.owner_resolver = owner_resolver
 
     def scan(self, raise_errors: bool = False) -> List[Dict[str, Any]]:
         """
@@ -55,6 +57,8 @@ class PortScanner:
         # Build service name mapping once per scan
         if self.win_service_resolver:
             self.win_service_resolver.build_pid_service_map()
+        if self.owner_resolver:
+            self.owner_resolver.refresh()
 
         try:
             # Get all network connections
@@ -91,6 +95,9 @@ class PortScanner:
                     "process_create_time": self._get_process_create_time(pid),  # When process started
                     "service_names": self.win_service_resolver.get_services_for_pid(pid) if self.win_service_resolver else [],
                 }
+                port_info["owner"] = self.owner_resolver.resolve(
+                    port_info["process"], pid, port_info["process_path"], port_info["service_names"]
+                ) if self.owner_resolver else None
 
                 # Add remote address if available
                 if conn.raddr:
