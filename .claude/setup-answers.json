@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "answers": {
+    "location": "existing",
+    "kind": "desktop",
+    "language": "detected",
+    "keys": "open",
+    "agents": "yes",
+    "parts": "one",
+    "reviewer": "yes",
+    "reviewerName": "PORT REVIEWER",
+    "parallel": "no",
+    "browser": "no",
+    "github": "exists",
+    "server": "open",
+    "idea": "now",
+    "recSnippets": "done",
+    "recLocalSettings": "open",
+    "recClaudeMd": "done",
+    "recConnectors": "done"
+  },
+  "updated": "2026-12-05T14:01:18.9778567Z"
+}

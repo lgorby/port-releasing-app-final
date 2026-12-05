@@ -72,3 +72,44 @@ coverage.xml
 # autocoder files
 .autocoder/
 features.db
+# Claude-Setups required
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+!.env.dist
+.envrc
+.dev.vars
+secrets/
+*.pem
+*.key
+*.pfx
+*.p12
+*.p8
+*.ppk
+*.jks
+*.keystore
+*.kdbx
+id_rsa*
+id_dsa*
+id_ecdsa*
+id_ed25519*
+credentials.json
+client_secret*.json
+service-account*.json
+.npmrc
+.pypirc
+.netrc
+.git-credentials
+.htpasswd
+*.tfvars
+*.tfstate*
+*apikey*.txt
+*APIKEY*.txt
+*API Keys*
+.claude/settings.local.json
+CLAUDE.local.md
+nul
+*.zip
+out/
+release/
