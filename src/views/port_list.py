@@ -14,6 +14,7 @@ from ..services.owner_resolver import (
     owner_detail_lines,
     owner_tooltip_text,
 )
+from ..services.release_wording import RISK_SENTENCES, release_button_text, release_confirm_lines
 
 if TYPE_CHECKING:
     from ..services.port_scanner import PortScanner
@@ -397,6 +398,11 @@ class PortListView(ctk.CTkFrame):
             font=ctk.CTkFont(size=14),
         )
 
+        # Result line under the list: says what the last release did (replaces the success popup).
+        # Created before the side panel, because the panel's first update clears it.
+        self.result_label = ctk.CTkLabel(self, text="", anchor="w", justify="left", wraplength=700)
+        self.result_label.grid(row=3, column=0, sticky="ew", padx=12, pady=(0, 8))
+
         # Side panel: who holds the selected port, and the actions
         self._build_detail_panel()
 
@@ -408,13 +414,6 @@ class PortListView(ctk.CTkFrame):
         # Bind Ctrl+Shift+P to select all ports for the current process
         self.winfo_toplevel().bind("<Control-Shift-p>", self._on_select_process)
         self.winfo_toplevel().bind("<Control-Shift-P>", self._on_select_process)
-
-    # Risk level from the classifier, in plain words for the side panel
-    RISK_SENTENCES = {
-        "safe": "Safe to release",
-        "caution": "Caution: check before releasing",
-        "critical": "Critical: releasing may break something important",
-    }
 
     @property
     def selected_port(self) -> Optional[Dict[str, Any]]:
@@ -451,6 +450,24 @@ class PortListView(ctk.CTkFrame):
             wraplength=270,
         )
         self.detail_body.pack(fill="x", padx=14, pady=10)
+
+        # Inline confirm card: shown only after "Release Port" is clicked (not packed until then)
+        self.confirm_frame = ctk.CTkFrame(self.detail_frame, fg_color=("gray85", "gray20"))
+        self.confirm_text = ctk.CTkLabel(
+            self.confirm_frame,
+            text="",
+            anchor="w",
+            justify="left",
+            wraplength=250,
+        )
+        self.confirm_text.pack(fill="x", padx=10, pady=(10, 6))
+        confirm_row = ctk.CTkFrame(self.confirm_frame, fg_color="transparent")
+        confirm_row.pack(fill="x", padx=10, pady=(0, 10))
+        ctk.CTkButton(confirm_row, text="Cancel", width=100, command=self._hide_release_confirm).pack(side="left")
+        self.confirm_release_btn = ctk.CTkButton(
+            confirm_row, text="Release", width=120, command=self._confirm_release,
+        )
+        self.confirm_release_btn.pack(side="right")
 
         self.release_btn = ctk.CTkButton(
             self.detail_frame,
@@ -489,6 +506,9 @@ class PortListView(ctk.CTkFrame):
         """Fill the side panel from the selected port. Runs on every selection change."""
         if getattr(self, "detail_title", None) is None:
             return  # Panel not built yet
+        # A new selection (or a refresh) invalidates an open release card: it must not act on another port
+        self._hide_release_confirm()
+        self.result_label.configure(text="")  # The last result belongs to the last action, not the new selection
         port = self._selected_port
         if not port:
             self.detail_title.configure(text="No port selected")
@@ -505,7 +525,7 @@ class PortListView(ctk.CTkFrame):
 
         lines = [f"Port {port.get('port', '?')} ({port.get('protocol', '')}), PID {port.get('pid', '?')}"]
         lines += owner_detail_lines(owner) if owner else ["Owner: unknown"]
-        lines.append(f"Risk: {self.RISK_SENTENCES.get(level, 'Risk not known')}")
+        lines.append(f"Risk: {RISK_SENTENCES.get(level, 'Risk not known')}")
         if owner and owner.safety:
             lines += ["", owner.safety]
         others = len(self.selected_indices) - 1
@@ -2219,26 +2239,36 @@ class PortListView(ctk.CTkFrame):
                 self.selected_port = self.selected_ports_list[0]
 
     def _on_release_click(self):
-        """Handle release button click."""
+        """Release Port button: ask inline in the side panel, not in a popup."""
         if not self.selected_port:
             return
+        port = self.selected_port
+        try:
+            level = self.classifier.classify(port)
+        except Exception:
+            level = None
 
-        # Show confirmation dialog before port release
-        from ..components.dialogs import ConfirmationDialog
+        self._confirm_port = port  # The card is for this port only
+        self.confirm_text.configure(text="\n".join(release_confirm_lines(port, level)))
+        self.confirm_release_btn.configure(text=release_button_text(level))
+        self.confirm_frame.pack(fill="x", padx=14, pady=(0, 8), before=self.release_btn)
 
-        process_name = self.selected_port.get("process", "Unknown")
-        port_num = self.selected_port.get("port", "?")
-        pid = self.selected_port.get("pid", "?")
+    def _hide_release_confirm(self):
+        """Hide the inline confirm card (cancel, selection change, or Force Kill)."""
+        self._confirm_port = None
+        self.confirm_frame.pack_forget()
 
-        # Create and display confirmation dialog
-        self.confirmation_dialog = ConfirmationDialog(
-            self.winfo_toplevel(),
-            title="Confirm Port Release",
-            message=f"Are you sure you want to release port {port_num}?",
-            process_name=f"{process_name} (PID: {pid})",
-            on_confirm=self._do_release,
-            on_cancel=self._on_dialog_cancel,
-        )
+    def _confirm_release(self):
+        """The user confirmed in the side panel: release the port the card was opened for."""
+        if self._confirm_port is None or self._confirm_port is not self.selected_port:
+            self._hide_release_confirm()  # Selection moved on: never release a different port
+            return
+        self._hide_release_confirm()
+        self._do_release()
+
+    def _show_result(self, text: str):
+        """Show the result of the last successful release under the list (replaces the success popup)."""
+        self.result_label.configure(text=text, text_color="#6FD39A")
 
     def _do_release(self):
         """Execute the port release after confirmation."""
@@ -2246,27 +2276,20 @@ class PortListView(ctk.CTkFrame):
             return
 
         from ..services.port_releaser import PortReleaser
-        from ..components.dialogs import ErrorDialog, SuccessDialog, WarningDialog, ProgressDialog
+        from ..components.dialogs import ErrorDialog, WarningDialog
 
         pid = self.selected_port.get("pid", 0)
         port_num = self.selected_port.get("port", "")
         process_name = self.selected_port.get("process", "")
 
-        # Show progress dialog
-        self.progress_dialog = ProgressDialog(
-            self.winfo_toplevel(),
-            title="Releasing Port",
-            message=f"Releasing port {port_num}",
-        )
-        self.progress_dialog.set_status(f"Terminating {process_name} (PID: {pid})")
+        # Progress shows in the side panel (no popup)
+        self.detail_body.configure(text=f"Releasing port {port_num}...\nTerminating {process_name} (PID: {pid})")
         self.winfo_toplevel().update()
 
         # Create releaser and attempt primary method
         releaser = PortReleaser()
         success, message, commands_tried = releaser.release(pid, process_name)
-
-        # Close progress dialog
-        self.progress_dialog.close()
+        self._update_detail_panel()
 
         # Send the primary command (first one tried) to CLI panel
         if commands_tried and self.on_command:
@@ -2282,13 +2305,10 @@ class PortListView(ctk.CTkFrame):
             verified = releaser.verify_release(pid)
 
             if verified:
-                # Show success dialog with refresh callback on close
-                SuccessDialog(
-                    self.winfo_toplevel(),
-                    title="Port Released",
-                    message=f"Port {port_num} has been released successfully.",
-                    details=f"Process '{process_name}' (PID: {pid}) was terminated and verified.",
-                    on_close=self._on_release_complete,
+                # Result shows in the list; no popup for a success
+                self._on_release_complete()
+                self._show_result(
+                    f"Released port {port_num} ({process_name}, PID {pid}). Checked: the program has stopped.",
                 )
             else:
                 # Show warning - command succeeded but process may still be running
@@ -2363,10 +2383,12 @@ class PortListView(ctk.CTkFrame):
 
     def _on_release_complete(self):
         """Handle cleanup and refresh after successful port release/force kill."""
-        # Refresh the list to show updated ports
-        self.refresh()
-        # Clear selection since port may be gone
+        # Clear selection first: the refresh would otherwise restore the old row index,
+        # which now points at a different port
+        self._clear_selection_highlighting()
         self.selected_port = None
+        self.refresh()
+        self._hide_release_confirm()
         self.release_btn.configure(state="disabled")
         self.more_btn.configure(state="disabled")
         # Trigger main window refresh if callback is available
@@ -2377,6 +2399,7 @@ class PortListView(ctk.CTkFrame):
         """Handle force kill button click - shows prominent warning dialog."""
         if not self.selected_port:
             return
+        self._hide_release_confirm()  # The release card and Force Kill never show at once
 
         from ..components.dialogs import ForceKillWarningDialog
 
