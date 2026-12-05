@@ -1,6 +1,6 @@
 # Design: port insight in the side panel
 
-Status: DRAFT for the user's approval. No code until approved. Source plan: `docs/plans/2026-12-05-port-insight-plan.md`
+Status: APPROVED by the user (section 7 answers below). Task 1 may start. Source plan: `docs/plans/2026-12-05-port-insight-plan.md`
 (approved by the PORT REVIEWER, round 3).
 
 ## 1. What the user sees
@@ -114,3 +114,12 @@ rights, on this PC.
 2. **Approve the svchost wording change** in section 1: the networking/DHCP line moves from the process note into the
    table entries for ports 53, 67, 68 and 137–139. Yes or no?
 3. Is it acceptable that the first release covers about 20 ports, and the rest say "No information in the app yet."?
+
+## 8. User decisions (answers to section 7)
+
+1. Note wording in section 1: approved.
+2. Svchost change (networking and DHCP line moves into the entries for ports 53, 67, 68 and 137–139): approved.
+3. First release size: NOT limited to about 20. The user wants more coverage, built from research and testing.
+   The table is grown from (a) the ports actually open on the user's PC, found by testing, and (b) well-known ports
+   checked against sources. Every entry still needs `source` and `checked`. The count is set by that research,
+   not fixed in advance.
