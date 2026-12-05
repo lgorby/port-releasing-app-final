@@ -116,16 +116,24 @@ def _services_label(names: List[str]) -> str:
     return f"{shown} +{hidden} more" if hidden > 0 else shown
 
 
-def owner_column_text(info: Optional[OwnerInfo]) -> str:
-    """Short text for the Owner column, e.g. "LGHUB Agent (device software)"."""
+def owner_column_text(info: Optional[OwnerInfo], max_chars: Optional[int] = None) -> str:
+    """Text for the Owner column, e.g. "LGHUB Agent (device software)".
+
+    With max_chars, the name is shortened (ending in "…") so the type in brackets stays visible.
+    """
     if info is None:
         return ""
-    kind = KIND_NAMES[info.kind]
     if info.kind in (OWNER_SYSTEM, OWNER_UNKNOWN):
-        return info.label
-    if info.drive:
-        return f"{info.label} ({kind}, on drive {info.drive.letter})"
-    return f"{info.label} ({kind})"
+        suffix = ""
+    elif info.drive:
+        suffix = f" ({KIND_NAMES[info.kind]}, on drive {info.drive.letter})"
+    else:
+        suffix = f" ({KIND_NAMES[info.kind]})"
+    label = info.label
+    if max_chars is not None and len(label) + len(suffix) > max_chars:
+        room = max(1, max_chars - len(suffix) - 1)
+        label = label[:room].rstrip() + "…"
+    return label + suffix
 
 
 def owner_tooltip_text(info: Optional[OwnerInfo]) -> str:

@@ -5,6 +5,8 @@ Port List View - Displays detailed list of all active ports.
 import customtkinter as ctk
 from typing import TYPE_CHECKING, Callable, Optional, List, Dict, Any
 
+from ..services.owner_resolver import OWNER_SERVICE, owner_column_text, owner_tooltip_text
+
 if TYPE_CHECKING:
     from ..services.port_scanner import PortScanner
     from ..services.classifier import PortClassifier
@@ -18,9 +20,9 @@ class PortListView(ctk.CTkFrame):
 
     # Column configuration for consistent alignment (with star column for favorites)
     COLUMN_CONFIG = {
-        "headers": ["", "Port", "Protocol", "Process", "PID", "Age", "Conns", "Status"],
-        "weights": [0, 1, 1, 3, 1, 1, 1, 1],  # Process column gets more weight for long names
-        "minwidths": [30, 70, 80, 200, 70, 70, 50, 80],  # First column for star icon
+        "headers": ["", "Port", "Protocol", "Process", "Owner", "PID", "Age", "Conns", "Status"],
+        "weights": [0, 1, 1, 3, 3, 1, 1, 1, 1],  # Process and Owner columns get more weight for long names
+        "minwidths": [30, 70, 80, 200, 220, 70, 70, 50, 80],  # First column for star icon
     }
 
     # Column config for grouped view (without Process column as it's in the group header)
@@ -427,6 +429,7 @@ class PortListView(ctk.CTkFrame):
             "Port": "port",
             "Protocol": "protocol",
             "Process": "process",
+            "Owner": "_owner",  # Special key for sorting by owner text
             "PID": "pid",
             "Age": "process_create_time",  # Sort by process start time
             "Conns": "connection_count",  # Sort by connection count
@@ -583,6 +586,8 @@ class PortListView(ctk.CTkFrame):
                 risk = self.classifier.classify(port)
                 risk_order = {"safe": 0, "caution": 1, "critical": 2}
                 secondary = risk_order.get(risk, 0)
+            elif key == "_owner":
+                secondary = owner_column_text(port.get("owner")).lower()
             elif key == "process_create_time":
                 # Sort by age: older processes first (ascending = oldest first)
                 # Use negative create_time so ascending = longest running first
@@ -967,6 +972,10 @@ class PortListView(ctk.CTkFrame):
             else:
                 shown = ", ".join(service_names_in_group[:3])
                 name_text += f" - {shown}, +{len(service_names_in_group) - 3} more"
+        # Owner of the group's programs (services are listed above, so only other owners are shown)
+        group_owner = group["ports"][0].get("owner") if group.get("ports") else None
+        if group_owner and group_owner.kind != OWNER_SERVICE:
+            name_text += f" - {owner_column_text(group_owner)}"
         if pid_count > 1:
             name_text += f" | {pid_count} instances"
         process_label = ctk.CTkLabel(
@@ -984,6 +993,8 @@ class PortListView(ctk.CTkFrame):
         group_tooltip = f"Click to expand/collapse\nDouble-click to select all {port_count} ports\n\nTotal connections: {total_connections}"
         if service_names_in_group:
             group_tooltip += "\n\nServices:\n" + "\n".join(f"  - {s}" for s in service_names_in_group)
+        if group_owner and group_owner.kind != OWNER_SERVICE:
+            group_tooltip += "\n\n" + owner_tooltip_text(group_owner)
         Tooltip(process_label, group_tooltip)
 
         # Total connections
@@ -1367,16 +1378,27 @@ class PortListView(ctk.CTkFrame):
             tooltip_parts.append(f"Category: {custom_category.name}\n{custom_category.description}")
         Tooltip(process_label, "\n".join(tooltip_parts))
 
-        # PID (column 4)
-        pid_label = ctk.CTkLabel(row_frame, text=str(port.get("pid", "")), width=minwidths[4], anchor="w")
-        pid_label.grid(row=0, column=4, padx=5, pady=5, sticky="ew")
+        # Owner in plain words, with maker, file, drive and safety line on hover (column 4)
+        owner = port.get("owner")
+        col4_width = self.column_widths.get(4, minwidths[4])
+        owner_text = owner_column_text(owner, max_chars=max(15, col4_width // 7))  # Approximate chars per pixel
+        owner_label = ctk.CTkLabel(row_frame, text=owner_text, width=col4_width, anchor="w")
+        owner_label.grid(row=0, column=4, padx=5, pady=5, sticky="ew")
+        owner_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
+        owner_label.bind("<Button-3>", right_click_handler)
+        if owner:
+            Tooltip(owner_label, owner_tooltip_text(owner))
+
+        # PID (column 5)
+        pid_label = ctk.CTkLabel(row_frame, text=str(port.get("pid", "")), width=minwidths[5], anchor="w")
+        pid_label.grid(row=0, column=5, padx=5, pady=5, sticky="ew")
         pid_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
         pid_label.bind("<Button-3>", right_click_handler)
 
         # Age / uptime (column 5)
         age_text, age_tooltip = self._format_process_age(port)
-        age_label = ctk.CTkLabel(row_frame, text=age_text, width=minwidths[5], anchor="w")
-        age_label.grid(row=0, column=5, padx=5, pady=5, sticky="ew")
+        age_label = ctk.CTkLabel(row_frame, text=age_text, width=minwidths[6], anchor="w")
+        age_label.grid(row=0, column=6, padx=5, pady=5, sticky="ew")
         age_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
         age_label.bind("<Button-3>", right_click_handler)
         if age_tooltip:
@@ -1394,12 +1416,12 @@ class PortListView(ctk.CTkFrame):
         conn_label = ctk.CTkLabel(
             row_frame,
             text=conn_text,
-            width=minwidths[6],
+            width=minwidths[7],
             anchor="w",
             cursor="hand2" if connection_count > 0 else "",
             text_color=("#2196F3", "#64B5F6") if connection_count > 1 else None,
         )
-        conn_label.grid(row=0, column=6, padx=5, pady=5, sticky="ew")
+        conn_label.grid(row=0, column=7, padx=5, pady=5, sticky="ew")
         conn_label.bind("<Button-1>", lambda e, p=port: self._show_connection_details(e, p))
         conn_label.bind("<Button-3>", right_click_handler)
 
@@ -1437,11 +1459,11 @@ class PortListView(ctk.CTkFrame):
             row_frame,
             text=status_text,
             text_color=status_color,
-            width=minwidths[7],
+            width=minwidths[8],
             anchor="w",
             cursor="hand2" if has_vulnerabilities else "",
         )
-        status_label.grid(row=0, column=7, padx=5, pady=5, sticky="ew")
+        status_label.grid(row=0, column=8, padx=5, pady=5, sticky="ew")
         status_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
         status_label.bind("<Button-3>", right_click_handler)
 
@@ -1477,6 +1499,10 @@ class PortListView(ctk.CTkFrame):
             vuln_desc = most_severe.get("description", "")[:100] + "..." if len(most_severe.get("description", "")) > 100 else most_severe.get("description", "")
             remediation = most_severe.get("remediation", "")
             tooltip_text = f"!!! VULNERABILITY DETECTED !!!\n\n{cve_id} ({highest_severity.upper()}, CVSS: {cvss})\n{vuln_desc}\n\nRemediation: {remediation}\n\nClick for full details.\n\n{tooltip_text}"
+
+        # Device software: say what releasing it means for the device
+        if owner and owner.safety:
+            tooltip_text = f"{tooltip_text}\n\n{owner.safety}"
 
         Tooltip(status_label, tooltip_text)
 

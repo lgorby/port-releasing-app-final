@@ -119,6 +119,16 @@ def test_column_text_mentions_external_drive():
     assert owner_column_text(info) == "server.exe (app, on drive N:)"
 
 
+def test_column_text_shortens_the_name_but_keeps_the_type():
+    info = resolve("svchost.exe", 200, r"C:\Windows\System32\svchost.exe", ["Internet Connection Sharing (ICS)"])
+    text = owner_column_text(info, max_chars=30)
+    assert text.endswith(" (Windows service)")
+    assert text.startswith("Internet Co")
+    assert "\u2026" in text
+    assert len(text) <= 30
+    assert owner_column_text(info) == "Internet Connection Sharing (ICS) (Windows service)"
+
+
 def test_tooltip_has_maker_file_drive_and_safety():
     info = resolve("lghub_agent.exe", 100, r"C:\Program Files\LGHUB\lghub_agent.exe")
     text = owner_tooltip_text(info)
