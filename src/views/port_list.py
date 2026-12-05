@@ -1532,10 +1532,6 @@ class PortListView(ctk.CTkFrame):
             remediation = most_severe.get("remediation", "")
             tooltip_text = f"!!! VULNERABILITY DETECTED !!!\n\n{cve_id} ({highest_severity.upper()}, CVSS: {cvss})\n{vuln_desc}\n\nRemediation: {remediation}\n\nClick for full details.\n\n{tooltip_text}"
 
-        # Device software: say what releasing it means for the device
-        if owner and owner.safety:
-            tooltip_text = f"{tooltip_text}\n\n{owner.safety}"
-
         Tooltip(status_label, tooltip_text)
 
     def _show_vulnerability_details(self, event, port: Dict[str, Any], vulnerability_info: Dict[str, Any]):
