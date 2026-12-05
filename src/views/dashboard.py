@@ -14,6 +14,11 @@ if TYPE_CHECKING:
     from ..services.vulnerability_db import VulnerabilityDatabase
 
 
+def critical_summary_title(count: int) -> str:
+    """The summary line for critical ports: "1 Critical port" or "50 Critical ports"."""
+    return f"{count} Critical port{'' if count == 1 else 's'}"
+
+
 class DashboardView(ctk.CTkFrame):
     """Dashboard view showing port statistics and risk level groupings."""
 
@@ -60,6 +65,7 @@ class DashboardView(ctk.CTkFrame):
         self.error_dialog: Optional["ErrorDialog"] = None
         self.ports: List[Dict[str, Any]] = []  # Store ports for statistics
         self.dismissed_alerts: set = set()  # Track dismissed alerts by port+pid
+        self.critical_count: int = 0  # Set by refresh(); drives the first "Needs a look" item
         self.score_tooltip_visible: bool = False  # Track tooltip visibility
         self.improve_dialog_open: bool = False  # Track if Improve Score dialog is open
         self._tooltip_show_id: Optional[str] = None  # ID for scheduled tooltip show
@@ -140,7 +146,7 @@ class DashboardView(ctk.CTkFrame):
 
         self.alerts_title = ctk.CTkLabel(
             self.alerts_header_frame,
-            text="⚠️ Security Alerts",
+            text="Needs a look",
             font=ctk.CTkFont(size=16, weight="bold"),
             text_color="#E1BEE7",  # Light purple
         )
@@ -178,7 +184,7 @@ class DashboardView(ctk.CTkFrame):
         # Section title
         stats_title = ctk.CTkLabel(
             self.stats_frame,
-            text="Port Usage by Process",
+            text="Where the ports are used",
             font=ctk.CTkFont(size=18, weight="bold"),
         )
         stats_title.grid(row=0, column=0, pady=(15, 10), sticky="w", padx=15)
@@ -207,12 +213,12 @@ class DashboardView(ctk.CTkFrame):
         """Create the statistics cards."""
         # Total ports card (clickable - navigates to port list with no filters)
         self.total_card = self._create_card(
-            self.cards_frame, "Total Ports", "0", "#2196F3", 0, clickable=True, risk_level="all"
+            self.cards_frame, "Ports in use", "0", "#2196F3", 0, clickable=True, risk_level="all"
         )
 
         # Safe ports card (clickable)
         self.safe_card = self._create_card(
-            self.cards_frame, "Safe", "0", "#4CAF50", 1, clickable=True, risk_level="safe"
+            self.cards_frame, "Safe to release", "0", "#4CAF50", 1, clickable=True, risk_level="safe"
         )
 
         # Caution ports card (clickable)
@@ -900,6 +906,7 @@ class DashboardView(ctk.CTkFrame):
 
         # Update cards
         total = len(self.ports)
+        self.critical_count = stats["critical"]
         self.total_card["value_label"].configure(text=str(total))
         self.safe_card["value_label"].configure(text=str(stats["safe"]))
         self.caution_card["value_label"].configure(text=str(stats["caution"]))
@@ -978,8 +985,9 @@ class DashboardView(ctk.CTkFrame):
 
         total_alerts = len(visible_suspicious) + len(visible_conflicts) + len(visible_anomalies) + len(visible_vulnerabilities)
 
-        # Hide alerts section if no alerts
-        if total_alerts == 0:
+        # Hide alerts section if no alerts and no critical ports to summarise
+        show_critical_summary = self.critical_count > 0
+        if total_alerts == 0 and not show_critical_summary:
             self.alerts_frame.grid_forget()
             # Content container still visible, just alerts section hidden
             return
@@ -998,12 +1006,16 @@ class DashboardView(ctk.CTkFrame):
         if visible_anomalies:
             alert_parts.append(f"{len(visible_anomalies)} anomal{'ies' if len(visible_anomalies) != 1 else 'y'}")
 
-        self.alerts_title.configure(
-            text=f"⚠️ Security Alerts ({', '.join(alert_parts)})"
-        )
+        title_text = "Needs a look"
+        if alert_parts:
+            title_text += f" ({', '.join(alert_parts)})"
+        self.alerts_title.configure(text=title_text)
 
-        # Create alert items - vulnerabilities first (most critical), then anomalies, suspicious, conflicts
+        # Create alert items - critical summary first, then vulnerabilities (most critical), anomalies, suspicious, conflicts
         row_index = 0
+        if show_critical_summary:
+            self._create_critical_summary_item(row_index)
+            row_index += 1
         for port in visible_vulnerabilities:
             self._create_vulnerability_alert_item(row_index, port)
             row_index += 1
@@ -1058,6 +1070,40 @@ class DashboardView(ctk.CTkFrame):
             widget.bind("<Button-1>", on_click)
             widget.bind("<Enter>", on_enter)
             widget.bind("<Leave>", on_leave)
+
+    def _create_critical_summary_item(self, index: int):
+        """Create the one-line summary of critical ports, with a button that opens them in the list."""
+        item_frame = ctk.CTkFrame(self.alerts_list_frame, fg_color="#3F1A1A", corner_radius=8)
+        item_frame.grid(row=index, column=0, sticky="ew", pady=3)
+        item_frame.grid_columnconfigure(0, weight=1)
+
+        text_frame = ctk.CTkFrame(item_frame, fg_color="transparent")
+        text_frame.grid(row=0, column=0, sticky="ew", padx=10, pady=10)
+        ctk.CTkLabel(
+            text_frame,
+            text=critical_summary_title(self.critical_count),
+            font=ctk.CTkFont(size=13, weight="bold"),
+            text_color="#FF8A80",
+            anchor="w",
+        ).pack(anchor="w")
+        ctk.CTkLabel(
+            text_frame,
+            text="Review before releasing anything.",
+            font=ctk.CTkFont(size=11),
+            text_color="#F4B6B0",
+            anchor="w",
+        ).pack(anchor="w")
+
+        if self.on_risk_card_click:
+            view_btn = ctk.CTkButton(
+                item_frame,
+                text="View in list",
+                command=lambda: self.on_risk_card_click("critical"),
+                width=100,
+                height=26,
+                font=ctk.CTkFont(size=11),
+            )
+            view_btn.grid(row=0, column=1, padx=10, pady=10)
 
     def _create_alert_item(self, index: int, port: Dict[str, Any], alert_type: str = "suspicious"):
         """Create an individual alert item.
@@ -1222,8 +1268,7 @@ class DashboardView(ctk.CTkFrame):
         btn_frame.grid(row=0, column=2, padx=5, pady=10)
 
         # Resolve/View button
-        is_time_wait = port.get("has_time_wait", False) and alert_type == "conflict"
-        resolve_text = "View" if is_time_wait else "Resolve"
+        resolve_text = "Show details"
         if self.on_resolve_click:
             resolve_btn = ctk.CTkButton(
                 btn_frame,
@@ -1419,7 +1464,7 @@ class DashboardView(ctk.CTkFrame):
         if self.on_resolve_click:
             resolve_btn = ctk.CTkButton(
                 btn_frame,
-                text="Resolve",
+                text="Show details",
                 command=lambda pn=port_num, p=pid: self.on_resolve_click(pn, p),
                 width=60,
                 height=24,
@@ -1614,7 +1659,7 @@ class DashboardView(ctk.CTkFrame):
         if anomaly_port and anomaly_pid and self.on_resolve_click:
             resolve_btn = ctk.CTkButton(
                 btn_frame,
-                text="Resolve",
+                text="Show details",
                 command=lambda pn=anomaly_port, p=anomaly_pid: self.on_resolve_click(pn, p),
                 width=60,
                 height=24,
