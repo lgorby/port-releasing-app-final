@@ -6,6 +6,8 @@
 A Python desktop app that lists the network ports in use, shows which process holds each one, rates how safe it is
 to close (Safe / Caution / Critical), and releases ports with several fallback methods. A side panel shows the
 matching terminal command for each action, to teach it. Meant for public release on Windows, macOS and Linux.
+Current focus: show what really holds each port (apps, Windows services, the software behind external drives) and
+whether it can be safely released (see `docs/specs/2026-12-05-idea.md`).
 
 The full spec (all features and the port classification rules) is in `app_spec.txt`: read it before feature work.
 
