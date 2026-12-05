@@ -14,6 +14,7 @@ from ..services.owner_resolver import (
     owner_detail_lines,
     owner_tooltip_text,
 )
+from ..services.filter_rules import SECONDARY_FILTER_DEFAULTS, count_set_secondary_filters
 from ..services.release_groups import group_targets_by_pid, indices_of_ports
 from ..services.release_wording import (
     RISK_SENTENCES,
@@ -131,28 +132,28 @@ class PortListView(ctk.CTkFrame):
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(2, weight=1)
 
-        # Search and filter frame (three rows: search, primary filters, secondary filters)
+        # Search and filter frame (three rows: search, always-visible filters, hidden secondary filters)
         self.filter_frame = ctk.CTkFrame(self)
         self.filter_frame.grid(row=0, column=0, columnspan=2, sticky="ew", padx=10, pady=10)
 
         # ========== COLUMN CONFIG (Structured form-like grid) ==========
         # Row 0: [Search (spans all columns)]
-        # Row 1: [Protocol: | dropdown | Interface: | dropdown | View: | dropdown | Manage | empty | Spacer | Count]
-        # Row 2: [Time: | dropdown | Category: | dropdown | Favorites: | dropdown | Risk: | dropdown | Spacer | Expand]
+        # Row 1: [Owner | Risk | View | Manage | Filters button | Expand | empty | Spacer | Count]
+        # Row 2 (hidden until Filters is clicked): [Protocol | Interface | Time | Category | Favorites | Reset]
 
         # Row 0 - Search bar spans all columns
         self.filter_frame.grid_columnconfigure(0, weight=1)   # Search (expands)
         # Row 1 & 2 - Separated label and dropdown columns
-        self.filter_frame.grid_columnconfigure(1, weight=0)   # Protocol/Time label
-        self.filter_frame.grid_columnconfigure(2, weight=0)   # Protocol/Time dropdown
-        self.filter_frame.grid_columnconfigure(3, weight=0)   # Interface/Category label
-        self.filter_frame.grid_columnconfigure(4, weight=0)   # Interface/Category dropdown
-        self.filter_frame.grid_columnconfigure(5, weight=0)   # View/Favorites label
-        self.filter_frame.grid_columnconfigure(6, weight=0)   # View/Favorites dropdown
-        self.filter_frame.grid_columnconfigure(7, weight=0)   # Manage / Risk label
-        self.filter_frame.grid_columnconfigure(8, weight=0)   # (empty row1) / Risk dropdown
+        self.filter_frame.grid_columnconfigure(1, weight=0)   # Owner
+        self.filter_frame.grid_columnconfigure(2, weight=0)   # Risk
+        self.filter_frame.grid_columnconfigure(3, weight=0)   # View label
+        self.filter_frame.grid_columnconfigure(4, weight=0)   # View dropdown
+        self.filter_frame.grid_columnconfigure(5, weight=0)   # Manage
+        self.filter_frame.grid_columnconfigure(6, weight=0)   # Filters button
+        self.filter_frame.grid_columnconfigure(7, weight=0)   # Expand All
+        self.filter_frame.grid_columnconfigure(8, weight=0)   # (empty)
         self.filter_frame.grid_columnconfigure(9, weight=1)   # Spacer (expands)
-        self.filter_frame.grid_columnconfigure(10, weight=0)  # Count / Expand button
+        self.filter_frame.grid_columnconfigure(10, weight=0)  # Count / Reset
 
         # ========== ROW 0: PROMINENT SEARCH BAR ==========
 
@@ -190,83 +191,16 @@ class PortListView(ctk.CTkFrame):
         self.search_resize_handle.bind("<Enter>", self._on_search_resize_enter)
         self.search_resize_handle.bind("<Leave>", self._on_search_resize_leave)
 
-        # ========== ROW 1: PRIMARY FILTERS (Protocol, Interface, View Mode, Manage) ==========
+        # ========== ROW 1: ALWAYS VISIBLE (Owner, Risk, View, Manage, Filters button, Count) ==========
 
-        # Protocol label (Row 1, Column 1)
-        protocol_label = ctk.CTkLabel(
-            self.filter_frame,
-            text="Protocol:",
-            font=ctk.CTkFont(size=10),
-        )
-        protocol_label.grid(row=1, column=1, padx=(5, 2), pady=5, sticky="e")
-
-        # Protocol dropdown (Row 1, Column 2)
-        self.protocol_var = ctk.StringVar(value="All")
-        self.protocol_menu = ctk.CTkOptionMenu(
-            self.filter_frame,
-            values=["All", "TCP", "UDP"],
-            variable=self.protocol_var,
-            command=self._on_filter_change,
-            width=80,
-        )
-        self.protocol_menu.grid(row=1, column=2, padx=(0, 5), pady=5, sticky="w")
-
-        # Interface label (Row 1, Column 3)
-        interface_label = ctk.CTkLabel(
-            self.filter_frame,
-            text="Interface:",
-            font=ctk.CTkFont(size=10),
-        )
-        interface_label.grid(row=1, column=3, padx=(5, 2), pady=5, sticky="e")
-
-        # Interface dropdown (Row 1, Column 4)
-        self.interface_var = ctk.StringVar(value="All")
-        self.interface_menu = ctk.CTkOptionMenu(
-            self.filter_frame,
-            values=["All", "Localhost", "External"],
-            variable=self.interface_var,
-            command=self._on_filter_change,
-            width=120,
-        )
-        self.interface_menu.grid(row=1, column=4, padx=(0, 5), pady=5, sticky="w")
-
-        # View label (Row 1, Column 5)
-        view_mode_label = ctk.CTkLabel(
-            self.filter_frame,
-            text="View:",
-            font=ctk.CTkFont(size=10),
-        )
-        view_mode_label.grid(row=1, column=5, padx=(5, 2), pady=5, sticky="e")
-
-        # View dropdown (Row 1, Column 6)
-        self.view_mode_var = ctk.StringVar(value="Flat")
-        self.view_mode_menu = ctk.CTkOptionMenu(
-            self.filter_frame,
-            values=["Flat", "Grouped"],
-            variable=self.view_mode_var,
-            command=self._on_view_mode_change,
-            width=85,
-        )
-        self.view_mode_menu.grid(row=1, column=6, padx=(0, 5), pady=5, sticky="w")
-
-        # Manage categories button - Row 1, Column 7
-        self.manage_categories_btn = ctk.CTkButton(
-            self.filter_frame,
-            text="⚙",
-            command=self._on_manage_categories,
-            width=35,
-            height=28,
-        )
-        self.manage_categories_btn.grid(row=1, column=7, padx=5, pady=5)
-
-        # Owner filter (Row 1, Column 8): apps, Windows services, device software, external drives
+        # Owner filter (Row 1, Column 1): apps, Windows services, device software, external drives
         owner_filter_frame = ctk.CTkFrame(self.filter_frame, fg_color="transparent")
-        owner_filter_frame.grid(row=1, column=8, padx=(0, 5), pady=5, sticky="w")
+        owner_filter_frame.grid(row=1, column=1, padx=(5, 5), pady=5, sticky="w")
         ctk.CTkLabel(
             owner_filter_frame,
             text="Owner:",
             font=ctk.CTkFont(size=10),
-        ).grid(row=0, column=0, padx=(5, 2), sticky="e")
+        ).grid(row=0, column=0, padx=(0, 2), sticky="e")
         self.owner_filter_var = ctk.StringVar(value=OWNER_FILTERS[0])
         self.owner_filter_menu = ctk.CTkOptionMenu(
             owner_filter_frame,
@@ -276,6 +210,73 @@ class PortListView(ctk.CTkFrame):
             width=170,
         )
         self.owner_filter_menu.grid(row=0, column=1, sticky="w")
+
+        # Risk filter (Row 1, Column 2)
+        risk_filter_frame = ctk.CTkFrame(self.filter_frame, fg_color="transparent")
+        risk_filter_frame.grid(row=1, column=2, padx=(0, 5), pady=5, sticky="w")
+        ctk.CTkLabel(
+            risk_filter_frame,
+            text="Risk:",
+            font=ctk.CTkFont(size=10),
+        ).grid(row=0, column=0, padx=(0, 2), sticky="e")
+        self.risk_level_var = ctk.StringVar(value="All Risks")
+        self.risk_level_menu = ctk.CTkOptionMenu(
+            risk_filter_frame,
+            values=["All Risks", "Safe", "Caution", "Critical", "Conflicts"],
+            variable=self.risk_level_var,
+            command=self._on_filter_change,
+            width=100,
+        )
+        self.risk_level_menu.grid(row=0, column=1, sticky="w")
+
+        # View label (Row 1, Column 3) and dropdown (Row 1, Column 4)
+        view_mode_label = ctk.CTkLabel(
+            self.filter_frame,
+            text="View:",
+            font=ctk.CTkFont(size=10),
+        )
+        view_mode_label.grid(row=1, column=3, padx=(5, 2), pady=5, sticky="e")
+
+        self.view_mode_var = ctk.StringVar(value="Flat")
+        self.view_mode_menu = ctk.CTkOptionMenu(
+            self.filter_frame,
+            values=["Flat", "Grouped"],
+            variable=self.view_mode_var,
+            command=self._on_view_mode_change,
+            width=85,
+        )
+        self.view_mode_menu.grid(row=1, column=4, padx=(0, 5), pady=5, sticky="w")
+
+        # Manage categories button - Row 1, Column 5
+        self.manage_categories_btn = ctk.CTkButton(
+            self.filter_frame,
+            text="⚙",
+            command=self._on_manage_categories,
+            width=35,
+            height=28,
+        )
+        self.manage_categories_btn.grid(row=1, column=5, padx=5, pady=5)
+
+        # Filters button - Row 1, Column 6: opens or closes the secondary filter row
+        self.more_filters_open = False
+        self.more_filters_btn = ctk.CTkButton(
+            self.filter_frame,
+            text="Filters",
+            command=self._toggle_more_filters,
+            width=130,
+            height=28,
+        )
+        self.more_filters_btn.grid(row=1, column=6, padx=5, pady=5)
+
+        # Expand/Collapse All button - Row 1, Column 7 (grouped mode only)
+        self.expand_collapse_btn = ctk.CTkButton(
+            self.filter_frame,
+            text="Expand All",
+            command=self._toggle_expand_all,
+            width=90,
+        )
+        self.expand_collapse_btn.grid(row=1, column=7, padx=5, pady=5, sticky="w")
+        self.expand_collapse_btn.grid_remove()  # Initially hidden, shown only in grouped mode
 
         # Spacer - Row 1, Column 9 (expands to fill space)
         spacer_row1 = ctk.CTkFrame(self.filter_frame, fg_color="transparent", height=1)
@@ -289,97 +290,100 @@ class PortListView(ctk.CTkFrame):
         )
         self.count_label.grid(row=1, column=10, padx=10, pady=5, sticky="e")
 
-        # ========== ROW 2: SECONDARY FILTERS (Time, Category, Favorites, Risk) ==========
+        # ========== ROW 2: SECONDARY FILTERS (hidden until "Filters" is clicked) ==========
 
-        # Time label (Row 2, Column 1)
-        time_label = ctk.CTkLabel(
-            self.filter_frame,
+        self.more_filters_frame = ctk.CTkFrame(self.filter_frame, fg_color="transparent")
+        self.more_filters_frame.grid(row=2, column=0, columnspan=11, padx=5, pady=(0, 5), sticky="ew")
+        self.more_filters_frame.grid_remove()  # Hidden until the Filters button is clicked
+
+        # Protocol (Column 0 label, Column 1 dropdown)
+        ctk.CTkLabel(
+            self.more_filters_frame,
+            text="Protocol:",
+            font=ctk.CTkFont(size=10),
+        ).grid(row=0, column=0, padx=(5, 2), pady=5, sticky="e")
+        self.protocol_var = ctk.StringVar(value=SECONDARY_FILTER_DEFAULTS["protocol"])
+        self.protocol_menu = ctk.CTkOptionMenu(
+            self.more_filters_frame,
+            values=["All", "TCP", "UDP"],
+            variable=self.protocol_var,
+            command=self._on_filter_change,
+            width=80,
+        )
+        self.protocol_menu.grid(row=0, column=1, padx=(0, 5), pady=5, sticky="w")
+
+        # Interface (Column 2 label, Column 3 dropdown)
+        ctk.CTkLabel(
+            self.more_filters_frame,
+            text="Interface:",
+            font=ctk.CTkFont(size=10),
+        ).grid(row=0, column=2, padx=(5, 2), pady=5, sticky="e")
+        self.interface_var = ctk.StringVar(value=SECONDARY_FILTER_DEFAULTS["interface"])
+        self.interface_menu = ctk.CTkOptionMenu(
+            self.more_filters_frame,
+            values=["All", "Localhost", "External"],
+            variable=self.interface_var,
+            command=self._on_filter_change,
+            width=120,
+        )
+        self.interface_menu.grid(row=0, column=3, padx=(0, 5), pady=5, sticky="w")
+
+        # Time (Column 4 label, Column 5 dropdown)
+        ctk.CTkLabel(
+            self.more_filters_frame,
             text="Time:",
             font=ctk.CTkFont(size=10),
-        )
-        time_label.grid(row=2, column=1, padx=(5, 2), pady=5, sticky="e")
-
-        # Time dropdown (Row 2, Column 2)
-        self.time_filter_var = ctk.StringVar(value="All time")
+        ).grid(row=0, column=4, padx=(5, 2), pady=5, sticky="e")
+        self.time_filter_var = ctk.StringVar(value=SECONDARY_FILTER_DEFAULTS["time"])
         self.time_filter_menu = ctk.CTkOptionMenu(
-            self.filter_frame,
+            self.more_filters_frame,
             values=["All time", "Last 5 minutes", "Last 15 minutes", "Last hour", "Last 24 hours"],
             variable=self.time_filter_var,
             command=self._on_filter_change,
             width=120,
         )
-        self.time_filter_menu.grid(row=2, column=2, padx=(0, 5), pady=5, sticky="w")
+        self.time_filter_menu.grid(row=0, column=5, padx=(0, 5), pady=5, sticky="w")
 
-        # Category label (Row 2, Column 3)
-        category_label = ctk.CTkLabel(
-            self.filter_frame,
+        # Category (Column 6 label, Column 7 dropdown)
+        ctk.CTkLabel(
+            self.more_filters_frame,
             text="Category:",
             font=ctk.CTkFont(size=10),
-        )
-        category_label.grid(row=2, column=3, padx=(5, 2), pady=5, sticky="e")
-
-        # Category dropdown (Row 2, Column 4)
-        self.category_var = ctk.StringVar(value="All Categories")
+        ).grid(row=0, column=6, padx=(5, 2), pady=5, sticky="e")
+        self.category_var = ctk.StringVar(value=SECONDARY_FILTER_DEFAULTS["category"])
         self.category_menu = ctk.CTkOptionMenu(
-            self.filter_frame,
+            self.more_filters_frame,
             values=self._get_category_options(),
             variable=self.category_var,
             command=self._on_filter_change,
             width=130,
         )
-        self.category_menu.grid(row=2, column=4, padx=(0, 5), pady=5, sticky="w")
+        self.category_menu.grid(row=0, column=7, padx=(0, 5), pady=5, sticky="w")
 
-        # Favorites label (Row 2, Column 5)
-        favorites_label = ctk.CTkLabel(
-            self.filter_frame,
+        # Favorites (Column 8 label, Column 9 dropdown)
+        ctk.CTkLabel(
+            self.more_filters_frame,
             text="Favorites:",
             font=ctk.CTkFont(size=10),
-        )
-        favorites_label.grid(row=2, column=5, padx=(5, 2), pady=5, sticky="e")
-
-        # Favorites dropdown (Row 2, Column 6)
-        self.favorites_filter_var = ctk.StringVar(value="All Ports")
+        ).grid(row=0, column=8, padx=(5, 2), pady=5, sticky="e")
+        self.favorites_filter_var = ctk.StringVar(value=SECONDARY_FILTER_DEFAULTS["favorites"])
         self.favorites_filter_menu = ctk.CTkOptionMenu(
-            self.filter_frame,
+            self.more_filters_frame,
             values=["All Ports", "Favorites Only", "Non-Favorites"],
             variable=self.favorites_filter_var,
             command=self._on_filter_change,
             width=120,
         )
-        self.favorites_filter_menu.grid(row=2, column=6, padx=(0, 5), pady=5, sticky="w")
+        self.favorites_filter_menu.grid(row=0, column=9, padx=(0, 5), pady=5, sticky="w")
 
-        # Risk label (Row 2, Column 7)
-        risk_label = ctk.CTkLabel(
-            self.filter_frame,
-            text="Risk:",
-            font=ctk.CTkFont(size=10),
-        )
-        risk_label.grid(row=2, column=7, padx=(5, 2), pady=5, sticky="e")
-
-        # Risk dropdown (Row 2, Column 8)
-        self.risk_level_var = ctk.StringVar(value="All Risks")
-        self.risk_level_menu = ctk.CTkOptionMenu(
-            self.filter_frame,
-            values=["All Risks", "Safe", "Caution", "Critical", "Conflicts"],
-            variable=self.risk_level_var,
-            command=self._on_filter_change,
+        # Reset button (Column 10): sets only the hidden filters back to their defaults
+        self.reset_more_filters_btn = ctk.CTkButton(
+            self.more_filters_frame,
+            text="Reset filters",
+            command=self._reset_more_filters,
             width=100,
         )
-        self.risk_level_menu.grid(row=2, column=8, padx=(0, 5), pady=5, sticky="w")
-
-        # Spacer - Row 2, Column 9 (expands to fill space)
-        spacer_row2 = ctk.CTkFrame(self.filter_frame, fg_color="transparent", height=1)
-        spacer_row2.grid(row=2, column=9, sticky="nsew")
-
-        # Expand/Collapse All button - Row 2, Column 10 (grouped mode only)
-        self.expand_collapse_btn = ctk.CTkButton(
-            self.filter_frame,
-            text="Expand All",
-            command=self._toggle_expand_all,
-            width=90,
-        )
-        self.expand_collapse_btn.grid(row=2, column=10, padx=10, pady=5, sticky="e")
-        self.expand_collapse_btn.grid_remove()  # Initially hidden, shown only in grouped mode
+        self.reset_more_filters_btn.grid(row=0, column=10, padx=5, pady=5, sticky="e")
 
         # Table headers
         self.headers_frame = ctk.CTkFrame(self)
@@ -790,7 +794,7 @@ class PortListView(ctk.CTkFrame):
         # Reset to "All" if current selection is no longer valid
         current = self.interface_var.get()
         if current not in options:
-            self.interface_var.set("All")
+            self.interface_var.set(SECONDARY_FILTER_DEFAULTS["interface"])
 
     def _show_loading(self):
         """Show loading indicator."""
@@ -835,6 +839,7 @@ class PortListView(ctk.CTkFrame):
         """Apply search and filter to ports list."""
         import time
 
+        self._update_more_filters_button()
         search_text = self.search_var.get().lower()
         protocol = self.protocol_var.get()
         interface = self.interface_var.get()
@@ -863,7 +868,7 @@ class PortListView(ctk.CTkFrame):
 
         # Get the selected category object for filtering
         selected_category = None
-        if category_filter != "All Categories" and self.custom_categories:
+        if category_filter != SECONDARY_FILTER_DEFAULTS["category"] and self.custom_categories:
             for cat in self.custom_categories.get_all_categories():
                 if cat.name == category_filter:
                     selected_category = cat
@@ -882,11 +887,11 @@ class PortListView(ctk.CTkFrame):
                     continue
 
             # Protocol filter
-            if protocol != "All" and port.get("protocol", "").upper() != protocol:
+            if protocol != SECONDARY_FILTER_DEFAULTS["protocol"] and port.get("protocol", "").upper() != protocol:
                 continue
 
             # Network interface filter
-            if interface != "All":
+            if interface != SECONDARY_FILTER_DEFAULTS["interface"]:
                 ip = port.get("ip", "")
                 if interface == "Localhost":
                     # Show only localhost addresses (127.0.0.1, ::1)
@@ -2574,12 +2579,44 @@ class PortListView(ctk.CTkFrame):
     def _clear_filters(self):
         """Clear all filters."""
         self.search_var.set("")
-        self.protocol_var.set("All")
-        self.interface_var.set("All")
-        self.time_filter_var.set("All time")
-        self.category_var.set("All Categories")
-        self.favorites_filter_var.set("All Ports")
+        self.protocol_var.set(SECONDARY_FILTER_DEFAULTS["protocol"])
+        self.interface_var.set(SECONDARY_FILTER_DEFAULTS["interface"])
+        self.time_filter_var.set(SECONDARY_FILTER_DEFAULTS["time"])
+        self.category_var.set(SECONDARY_FILTER_DEFAULTS["category"])
+        self.favorites_filter_var.set(SECONDARY_FILTER_DEFAULTS["favorites"])
         self.owner_filter_var.set(OWNER_FILTERS[0])
+        self._apply_filters()
+
+    def _toggle_more_filters(self):
+        """Show or hide the row of secondary filters (behind the Filters button)."""
+        self.more_filters_open = not self.more_filters_open
+        if self.more_filters_open:
+            self.more_filters_frame.grid()
+        else:
+            self.more_filters_frame.grid_remove()
+        self._update_more_filters_button()
+
+    def _update_more_filters_button(self):
+        """Label the Filters button with how many hidden filters are set, so none hides silently."""
+        set_count = count_set_secondary_filters({
+            "protocol": self.protocol_var.get(),
+            "interface": self.interface_var.get(),
+            "time": self.time_filter_var.get(),
+            "category": self.category_var.get(),
+            "favorites": self.favorites_filter_var.get(),
+        })
+        label = "Hide filters" if self.more_filters_open else "Filters"
+        if set_count:
+            label += f" ({set_count})"
+        self.more_filters_btn.configure(text=label)
+
+    def _reset_more_filters(self):
+        """Set only the secondary filters back to their defaults; search, Owner and Risk stay as they are."""
+        self.protocol_var.set(SECONDARY_FILTER_DEFAULTS["protocol"])
+        self.interface_var.set(SECONDARY_FILTER_DEFAULTS["interface"])
+        self.time_filter_var.set(SECONDARY_FILTER_DEFAULTS["time"])
+        self.category_var.set(SECONDARY_FILTER_DEFAULTS["category"])
+        self.favorites_filter_var.set(SECONDARY_FILTER_DEFAULTS["favorites"])
         self._apply_filters()
 
     def select_port(self, port_num: int, pid: int):
@@ -2592,11 +2629,11 @@ class PortListView(ctk.CTkFrame):
             port_num: Port number to select
             pid: Process ID to match
         """
-        self.protocol_var.set("All")
-        self.interface_var.set("All")
-        self.time_filter_var.set("All time")
-        self.category_var.set("All Categories")
-        self.favorites_filter_var.set("All Ports")
+        self.protocol_var.set(SECONDARY_FILTER_DEFAULTS["protocol"])
+        self.interface_var.set(SECONDARY_FILTER_DEFAULTS["interface"])
+        self.time_filter_var.set(SECONDARY_FILTER_DEFAULTS["time"])
+        self.category_var.set(SECONDARY_FILTER_DEFAULTS["category"])
+        self.favorites_filter_var.set(SECONDARY_FILTER_DEFAULTS["favorites"])
         self.risk_level_var.set("All Risks")
         self.owner_filter_var.set(OWNER_FILTERS[0])
         self._apply_filters()
@@ -2820,7 +2857,7 @@ class PortListView(ctk.CTkFrame):
         Returns:
             List of category names starting with 'All Categories'
         """
-        options = ["All Categories"]
+        options = [SECONDARY_FILTER_DEFAULTS["category"]]
         if self.custom_categories:
             for cat in self.custom_categories.get_all_categories():
                 options.append(cat.name)
@@ -2834,7 +2871,7 @@ class PortListView(ctk.CTkFrame):
         # Reset to "All Categories" if current selection is no longer valid
         current = self.category_var.get()
         if current not in options:
-            self.category_var.set("All Categories")
+            self.category_var.set(SECONDARY_FILTER_DEFAULTS["category"])
 
     def _on_manage_categories(self):
         """Open the category management dialog."""
