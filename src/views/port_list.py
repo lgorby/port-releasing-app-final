@@ -14,7 +14,14 @@ from ..services.owner_resolver import (
     owner_detail_lines,
     owner_tooltip_text,
 )
-from ..services.release_wording import RISK_SENTENCES, release_button_text, release_confirm_lines
+from ..services.release_groups import group_targets_by_pid, indices_of_ports
+from ..services.release_wording import (
+    RISK_SENTENCES,
+    batch_confirm_lines,
+    release_button_text,
+    release_confirm_lines,
+    release_many_button_text,
+)
 
 if TYPE_CHECKING:
     from ..services.port_scanner import PortScanner
@@ -510,6 +517,8 @@ class PortListView(ctk.CTkFrame):
         self._hide_release_confirm()
         self.result_label.configure(text="")  # The last result belongs to the last action, not the new selection
         port = self._selected_port
+        count = len(self.selected_ports_list)
+        self.release_btn.configure(text=f"Release {count} ports" if count > 1 else "Release Port")
         if not port:
             self.detail_title.configure(text="No port selected")
             self.detail_body.configure(
@@ -518,10 +527,7 @@ class PortListView(ctk.CTkFrame):
             return
 
         owner = port.get("owner")
-        try:
-            level = self.classifier.classify(port)
-        except Exception:
-            level = None
+        level = self._risk_level(port)
 
         lines = [f"Port {port.get('port', '?')} ({port.get('protocol', '')}), PID {port.get('pid', '?')}"]
         lines += owner_detail_lines(owner) if owner else ["Owner: unknown"]
@@ -2238,87 +2244,162 @@ class PortListView(ctk.CTkFrame):
             if self.selected_ports_list:
                 self.selected_port = self.selected_ports_list[0]
 
-    def _on_release_click(self):
-        """Release Port button: ask inline in the side panel, not in a popup."""
-        if not self.selected_port:
-            return
-        port = self.selected_port
-        try:
-            level = self.classifier.classify(port)
-        except Exception:
-            level = None
+    def _release_targets(self) -> List[Dict[str, Any]]:
+        """The ports the release card and the release act on: every selected port."""
+        if len(self.selected_ports_list) > 1:
+            return list(self.selected_ports_list)
+        return [self.selected_port] if self.selected_port else []
 
-        self._confirm_port = port  # The card is for this port only
-        self.confirm_text.configure(text="\n".join(release_confirm_lines(port, level)))
-        self.confirm_release_btn.configure(text=release_button_text(level))
+    def _risk_level(self, port: Dict[str, Any]) -> Optional[str]:
+        """The classifier's risk level for a port, or None if it cannot be worked out."""
+        try:
+            return self.classifier.classify(port)
+        except Exception:
+            return None
+
+    def _on_release_click(self):
+        """Release button: ask inline in the side panel, not in a popup. Covers one port or all selected."""
+        targets = self._release_targets()
+        if not targets:
+            return
+        levels = [self._risk_level(port) for port in targets]
+
+        self._confirm_ports = targets  # The card is for these ports only
+        if len(targets) == 1:
+            lines = release_confirm_lines(targets[0], levels[0])
+            button = release_button_text(levels[0])
+        else:
+            lines = batch_confirm_lines(targets, levels)
+            button = release_many_button_text(levels, len(targets))
+        self.confirm_text.configure(text="\n".join(lines))
+        self.confirm_release_btn.configure(text=button)
         self.confirm_frame.pack(fill="x", padx=14, pady=(0, 8), before=self.release_btn)
 
     def _hide_release_confirm(self):
         """Hide the inline confirm card (cancel, selection change, or Force Kill)."""
-        self._confirm_port = None
+        self._confirm_ports = None
         self.confirm_frame.pack_forget()
 
     def _confirm_release(self):
-        """The user confirmed in the side panel: release the port the card was opened for."""
-        if self._confirm_port is None or self._confirm_port is not self.selected_port:
-            self._hide_release_confirm()  # Selection moved on: never release a different port
-            return
+        """The user confirmed in the side panel: release the ports the card was opened for."""
+        targets = self._release_targets()
+        confirmed = self._confirm_ports or []
+        same = len(confirmed) == len(targets) and all(a is b for a, b in zip(confirmed, targets))
         self._hide_release_confirm()
+        if not same:
+            return  # Selection moved on: never release a different port
         self._do_release()
 
     def _show_result(self, text: str):
         """Show the result of the last successful release under the list (replaces the success popup)."""
         self.result_label.configure(text=text, text_color="#6FD39A")
 
-    def _do_release(self):
-        """Execute the port release after confirmation."""
-        if not self.selected_port:
-            return
+    def _release_one(self, pid: int, process_name: str):
+        """Release one program (every port it holds). Returns (state, message, commands_tried).
 
+        state is "verified" (the program has stopped), "unverified" (the command ran but the
+        program may still be running) or "failed".
+        """
         from ..services.port_releaser import PortReleaser
-        from ..components.dialogs import ErrorDialog, WarningDialog
 
-        pid = self.selected_port.get("pid", 0)
-        port_num = self.selected_port.get("port", "")
-        process_name = self.selected_port.get("process", "")
-
-        # Progress shows in the side panel (no popup)
-        self.detail_body.configure(text=f"Releasing port {port_num}...\nTerminating {process_name} (PID: {pid})")
-        self.winfo_toplevel().update()
-
-        # Create releaser and attempt primary method
         releaser = PortReleaser()
         success, message, commands_tried = releaser.release(pid, process_name)
+        if self.on_command:
+            for cmd in commands_tried:  # Shown in the CLI panel and its history
+                self.on_command(cmd)
+        if not success:
+            return "failed", message, commands_tried
+        if releaser.verify_release(pid):
+            return "verified", message, commands_tried
+        return "unverified", message, commands_tried
+
+    def _do_release(self):
+        """Release the ports the card was confirmed for, then show one result."""
+        from ..components.dialogs import ErrorDialog, WarningDialog
+
+        targets = self._release_targets()
+        if not targets:
+            return
+
+        # Progress shows in the side panel (no popup)
+        if len(targets) == 1:
+            port = targets[0]
+            progress = (f"Releasing port {port.get('port', '')}...\n"
+                        f"Terminating {port.get('process', '')} (PID: {port.get('pid', 0)})")
+        else:
+            progress = f"Releasing {len(targets)} ports..."
+        self.detail_body.configure(text=progress)
+        self.winfo_toplevel().update()
+
+        # One release per program: ports held by the same program are released together
+        outcomes = []  # (port, state, message, commands_tried)
+        for pid, ports in group_targets_by_pid(targets).items():
+            state, message, commands = self._release_one(pid, ports[0].get("process", ""))
+            outcomes += [(port, state, message, commands) for port in ports]
         self._update_detail_panel()
 
-        # Send the primary command (first one tried) to CLI panel
-        if commands_tried and self.on_command:
-            # Send the first (primary) command to CLI panel
-            self.on_command(commands_tried[0])
+        if len(targets) == 1:
+            self._finish_single_release(*outcomes[0])
+            return
 
-            # If multiple commands were tried, send them all for history
-            for cmd in commands_tried[1:]:
-                self.on_command(cmd)
+        released = [o for o in outcomes if o[1] == "verified"]
+        not_released = [o for o in outcomes if o[1] != "verified"]
+        self._on_release_complete()
+        if not_released:
+            # Keep the ports that still need releasing selected, so the user can release them again
+            self._select_ports([o[0] for o in not_released])
+        if released:
+            numbers = ", ".join(str(o[0].get("port", "?")) for o in released)
+            self._show_result(f"Released {len(released)} ports: {numbers}. Checked: the programs have stopped.")
+        if not_released:
+            details = []
+            for port, state, message, _ in not_released:
+                reason = "may still be running" if state == "unverified" else (message or "failed")
+                details.append(f"Port {port.get('port', '?')} ({port.get('process', '')}): {reason}")
+            ErrorDialog(
+                self.winfo_toplevel(),
+                title="Some Ports Not Released",
+                message=f"{len(not_released)} of {len(targets)} ports were not released.",
+                error_details="\n".join(details),
+            )
 
-        if success:
-            # Post-release verification: confirm the process is actually terminated
-            verified = releaser.verify_release(pid)
+    def _select_ports(self, ports: List[Dict[str, Any]]):
+        """Select the rows of these ports (after a refresh), so they can be acted on again."""
+        indices = indices_of_ports(self.filtered_ports, ports)
+        if not indices:
+            return
+        self.selected_indices = indices
+        self.last_selected_index = min(indices)  # The shift-click anchor starts at the first selected row
+        for idx in indices:
+            if idx in self.row_frames:
+                self.row_frames[idx].configure(fg_color="#2196F3")
+        self._update_selected_ports_list()
+        self._update_selection_count()
+        self.release_btn.configure(state="normal")
+        self.more_btn.configure(state="normal")
+        self.selected_port = self.selected_ports_list[0]
 
-            if verified:
-                # Result shows in the list; no popup for a success
-                self._on_release_complete()
-                self._show_result(
-                    f"Released port {port_num} ({process_name}, PID {pid}). Checked: the program has stopped.",
-                )
-            else:
-                # Show warning - command succeeded but process may still be running
-                WarningDialog(
-                    self.winfo_toplevel(),
-                    title="Release Unverified",
-                    message=f"Port {port_num} release command executed, but verification failed.",
-                    warning_details=f"Process '{process_name}' (PID: {pid}) may still be running. Try refreshing the port list.",
-                    on_proceed=self._on_release_complete,
-                )
+    def _finish_single_release(self, port: Dict[str, Any], state: str, message: str, commands_tried: List[str]):
+        """The result of releasing one port: success line, or the same dialogs as before."""
+        from ..components.dialogs import ErrorDialog, WarningDialog
+
+        pid = port.get("pid", 0)
+        port_num = port.get("port", "")
+        process_name = port.get("process", "")
+
+        if state == "verified":
+            self._on_release_complete()
+            self._show_result(
+                f"Released port {port_num} ({process_name}, PID {pid}). Checked: the program has stopped.",
+            )
+        elif state == "unverified":
+            WarningDialog(
+                self.winfo_toplevel(),
+                title="Release Unverified",
+                message=f"Port {port_num} release command executed, but verification failed.",
+                warning_details=f"Process '{process_name}' (PID: {pid}) may still be running. Try refreshing the port list.",
+                on_proceed=self._on_release_complete,
+            )
         else:
             # Build detailed error message with context and suggestions
             error_message = f"Failed to release port {port_num} ({process_name}, PID: {pid})."
