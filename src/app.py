@@ -18,6 +18,7 @@ from .services.vulnerability_db import VulnerabilityDatabase
 from .services.custom_categories import CustomCategoriesService
 from .services.favorites import FavoritesService
 from .services.win_service_resolver import WinServiceResolver
+from .services.owner_resolver import OwnerResolver
 
 
 class PortManagerApp:
@@ -37,7 +38,11 @@ class PortManagerApp:
 
         # Initialize services
         self.win_service_resolver = WinServiceResolver()
-        self.port_scanner = PortScanner(win_service_resolver=self.win_service_resolver)
+        self.owner_resolver = OwnerResolver()
+        self.port_scanner = PortScanner(
+            win_service_resolver=self.win_service_resolver,
+            owner_resolver=self.owner_resolver,
+        )
         self.vulnerability_db = VulnerabilityDatabase()
         self.classifier = PortClassifier(vulnerability_db=self.vulnerability_db)
         self.anomaly_detector = AnomalyDetector()
