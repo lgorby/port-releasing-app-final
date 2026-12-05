@@ -123,3 +123,36 @@ rights, on this PC.
    The table is grown from (a) the ports actually open on the user's PC, found by testing, and (b) well-known ports
    checked against sources. Every entry still needs `source` and `checked`. The count is set by that research,
    not fixed in advance.
+
+## 9. Dynamic ports (added after the PC inventory; pending reviewer and user approval)
+
+**Range.** A dynamic (ephemeral) port is one in the Windows dynamic port range for its protocol. The bounds are
+read once at start with `netsh int ipv4 show dynamicport tcp` and `... udp` (no admin rights needed). If that read
+fails, the fallback is IANA 49152–65535. On the inventory PC: TCP 1024–65534, UDP 49152–65535. Because the TCP range
+starts at 1024, the check is per protocol: a TCP port is dynamic only inside the TCP range, a UDP port only inside
+the UDP range.
+
+**Panel wording.** A dynamic port with no table entry shows, once, before the program and owner notes:
+"This port is picked by the program when it starts, so the number can change between runs. The program note below says what it is."
+It is not a table note and is not stored in the table.
+
+**Stacking order** for a dynamic port: dynamic wording, then program note, then owner note, each once. A dynamic port
+with no program or owner note shows the dynamic wording and then "No information in the app yet."
+
+**Risk.** The level comes only from the classifier, exactly as for fixed ports. A dynamic port held by a system
+process (lsass, services, svchost) still shows the "do not release" program note.
+
+**Table rule.** Entries are exact (port, protocol) pairs only; no table entry may use a range. A test fails if any
+entry's port lies inside the dynamic range for its own protocol. Example: a UDP entry for 5353 is allowed; a TCP
+entry for 5353 is not, because 5353 is inside the TCP dynamic range on this PC.
+
+**Forbidden-phrase rule.** It applies to program and owner text too, for Caution and Critical ports.
+
+**Tests (added).**
+- (a) A dynamic port with no entry shows the dynamic wording, then the program note, then the owner note, each once.
+- (b) The shipped-data test still passes, and a new test fails if an entry's port is inside its own protocol's dynamic range.
+- (c) The forbidden-phrase rule catches "safe to close" in program and owner text for Caution and Critical ports.
+- (d) If `netsh` fails, the fallback range 49152–65535 is used.
+
+**Research list.** Dynamic ports on this PC (for example 49664–49669, 56377–56379, 59445–59466, 63005–63018) are not
+in the research list. The fixed ports to research are the ones outside the dynamic range for their protocol.
