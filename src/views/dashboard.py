@@ -27,6 +27,7 @@ ALERT_INFO = "#7AA7D9"
 ALERT_BUTTON_BG = "#3A4150"
 ALERT_BUTTON_HOVER = "#4A5263"
 SEVERITY_ACCENT = {"critical": ALERT_CRITICAL, "high": ALERT_CRITICAL, "medium": ALERT_WARNING, "low": ALERT_INFO}
+SCORE_ACCENT = {"good": "#7BC47F", "caution": ALERT_WARNING, "poor": ALERT_CRITICAL}  # Security score status colours
 
 USAGE_TOP_N = 6  # The usage list shows this many programs
 
@@ -321,7 +322,7 @@ class DashboardView(ctk.CTkFrame):
         self.score_frame = ctk.CTkFrame(
             self.cards_frame,
             corner_radius=15,
-            fg_color="#2E7D32",  # Default green (good score)
+            fg_color=ALERT_ITEM_BG,  # Muted card; the score and grade take the status colour
         )
         self.score_frame.grid(row=0, column=4, sticky="ew", padx=(20, 0))
 
@@ -334,7 +335,7 @@ class DashboardView(ctk.CTkFrame):
             score_inner,
             text="--",
             font=ctk.CTkFont(size=36, weight="bold"),
-            text_color="white",
+            text_color=ALERT_TEXT,
         )
         self.score_value_label.pack()
 
@@ -343,7 +344,7 @@ class DashboardView(ctk.CTkFrame):
             score_inner,
             text="Grade: --",
             font=ctk.CTkFont(size=14, weight="bold"),
-            text_color="white",
+            text_color=ALERT_TEXT,
         )
         self.score_grade_label.pack()
 
@@ -355,7 +356,7 @@ class DashboardView(ctk.CTkFrame):
             score_bottom,
             text="Security Score",
             font=ctk.CTkFont(size=11),
-            text_color="#E8F5E9",  # Light green for subtitle
+            text_color=ALERT_REASON,
         )
         self.score_title_label.pack(side="left")
 
@@ -364,7 +365,7 @@ class DashboardView(ctk.CTkFrame):
             score_bottom,
             text="?",
             font=ctk.CTkFont(size=11, weight="bold"),
-            text_color="#E8F5E9",
+            text_color=ALERT_REASON,
             width=18,
             cursor="hand2",
         )
@@ -659,19 +660,10 @@ class DashboardView(ctk.CTkFrame):
         self.score_value_label.configure(text=str(breakdown.total_score))
         self.score_grade_label.configure(text=f"Grade: {breakdown.grade}")
 
-        # Update colors based on status
-        if breakdown.status == "good":
-            fg_color = "#2E7D32"  # Green
-            subtitle_color = "#E8F5E9"
-        elif breakdown.status == "caution":
-            fg_color = "#E65100"  # Orange
-            subtitle_color = "#FFF3E0"
-        else:  # poor
-            fg_color = "#C62828"  # Red
-            subtitle_color = "#FFEBEE"
-
-        self.score_frame.configure(fg_color=fg_color)
-        self.score_title_label.configure(text_color=subtitle_color)
+        # Muted card: only the score and the grade take the status colour
+        accent = SCORE_ACCENT.get(breakdown.status, ALERT_CRITICAL)
+        self.score_value_label.configure(text_color=accent)
+        self.score_grade_label.configure(text_color=accent)
 
 
     def _update_statistics(self, ports: List[Dict[str, Any]]):
