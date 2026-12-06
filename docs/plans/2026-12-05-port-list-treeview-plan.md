@@ -26,6 +26,9 @@ Done:
   - Not checked on screen: the Safe-to-release click on a row with a vulnerability (no row clicked had one).
     Ctrl+A and Ctrl+Shift+P: checked from the code path only, not counted on screen.
 - Step 1d waits for the user's decision on the refresh target. The grouped-view and cleanup changes do not touch the refresh path.
+- Widths and cut rule decision (user, 2026-12-05, assistant's recommendation): KEEP the current widths (Process 130 px,
+  Owner 160 px) and the pixel-width cut with "…", instead of the plan's character rule. Accepted trade-off: on a narrow
+  Owner column the "(type)" tail can be cut off.
 - Refresh target decision (user, 2026-12-05): CHANGED to under 1 s (recommended by the assistant, accepted by the user). The earlier 0.3 s target was NOT MET. Measured on port-list-scan-once
   (633cb92): refresh 0.54 s = one scan 0.53 s + table refill 0.006 s. The new target is met. Step 1d may proceed once the
   reviewer approves the polish and scan branches.
