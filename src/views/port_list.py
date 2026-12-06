@@ -1005,17 +1005,22 @@ class PortListView(ctk.CTkFrame):
 
     def _update_list(self):
         """Update the port list display."""
-        # Save currently selected ports by their unique identifiers (port, pid, protocol)
-        selected_port_keys = set()
-        for idx in self.selected_indices:
-            if 0 <= idx < len(self.filtered_ports):
-                port = self.filtered_ports[idx]
-                key = (port.get("port"), port.get("pid"), port.get("protocol"))
-                selected_port_keys.add(key)
-
         # The Treeview shows the flat view only, and only when there are ports (no ports: the old empty label)
         tree_mode = self.port_tree is not None and not self.is_grouped_view and bool(self.filtered_ports)
         self._show_tree(tree_mode)
+
+        # Save currently selected ports by their unique identifiers (port, pid, protocol).
+        # In the Treeview the keys come from the table, which still shows the rows selected before this refill;
+        # the row numbers in selected_indices may already point at other ports after a rescan.
+        selected_port_keys = set()
+        if tree_mode:
+            selected_port_keys = {self._port_key(port) for port in self.port_tree.selected_ports()}
+        else:
+            for idx in self.selected_indices:
+                if 0 <= idx < len(self.filtered_ports):
+                    port = self.filtered_ports[idx]
+                    key = (port.get("port"), port.get("pid"), port.get("protocol"))
+                    selected_port_keys.add(key)
 
         # Clear existing rows
         for widget in self.list_frame.winfo_children():
@@ -2482,7 +2487,7 @@ class PortListView(ctk.CTkFrame):
 
         released = [o for o in outcomes if o[1] == "verified"]
         not_released = [o for o in outcomes if o[1] != "verified"]
-        self._on_release_complete()
+        self._on_release_complete([o[0] for o in released])
         if not_released:
             # Keep the ports that still need releasing selected, so the user can release them again
             self._select_ports([o[0] for o in not_released])
@@ -2503,6 +2508,11 @@ class PortListView(ctk.CTkFrame):
 
     def _select_ports(self, ports: List[Dict[str, Any]]):
         """Select the rows of these ports (after a refresh), so they can be acted on again."""
+        if self.port_tree is not None:
+            keys = {self._port_key(port) for port in ports}
+            self.port_tree.select_where(lambda port: self._port_key(port) in keys)
+            self._sync_selection()
+            return
         indices = indices_of_ports(self.filtered_ports, ports)
         if not indices:
             return
@@ -2526,7 +2536,7 @@ class PortListView(ctk.CTkFrame):
         process_name = port.get("process", "")
 
         if state == "verified":
-            self._on_release_complete()
+            self._on_release_complete([port])
             self._show_result(
                 f"Released port {port_num} ({process_name}, PID {pid}). Checked: the program has stopped.",
             )
@@ -2536,7 +2546,7 @@ class PortListView(ctk.CTkFrame):
                 title="Release Unverified",
                 message=f"Port {port_num} release command executed, but verification failed.",
                 warning_details=f"Process '{process_name}' (PID: {pid}) may still be running. Try refreshing the port list.",
-                on_proceed=self._on_release_complete,
+                on_proceed=lambda: self._on_release_complete([port]),
             )
         else:
             # Build detailed error message with context and suggestions
@@ -2600,16 +2610,31 @@ class PortListView(ctk.CTkFrame):
         # Dialog is already destroyed by the dialog itself
         pass
 
-    def _on_release_complete(self):
-        """Handle cleanup and refresh after successful port release/force kill."""
-        # Clear selection first: the refresh would otherwise restore the old row index,
-        # which now points at a different port
-        self._clear_selection_highlighting()
-        self.selected_port = None
+    def _on_release_complete(self, released: Optional[List[Dict[str, Any]]] = None):
+        """Handle cleanup and refresh after a port release or force kill.
+
+        released: the ports that were released. In the flat Treeview view only these are removed from the
+        selection (the others stay selected, as the design says). Without it, or in the grid, the whole
+        selection is cleared before the refresh, as before.
+        """
+        per_port = self.port_tree is not None and released is not None
+        if per_port:
+            gone = {self._port_key(port) for port in released}
+            keep = {self._port_key(port) for port in self.port_tree.selected_ports()} - gone
+            self.port_tree.select_where(lambda port: self._port_key(port) in keep)
+            self._sync_selection()  # the panel and the count follow the remaining selection before the refill
+        else:
+            # Clear selection first: the refresh would otherwise restore the old row index,
+            # which now points at a different port
+            self._clear_selection_highlighting()
+            self.selected_port = None
         self.refresh()
         self._hide_release_confirm()
-        self.release_btn.configure(state="disabled")
-        self.more_btn.configure(state="disabled")
+        if per_port:
+            self._sync_selection()
+        else:
+            self.release_btn.configure(state="disabled")
+            self.more_btn.configure(state="disabled")
         # Trigger main window refresh if callback is available
         if self.on_port_released:
             self.on_port_released()

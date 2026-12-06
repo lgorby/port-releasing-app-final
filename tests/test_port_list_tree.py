@@ -104,22 +104,34 @@ def test_refresh_restores_the_selection_by_port_pid_protocol(view):
     assert view.selected_port["port"] == 443
 
 
+def _select_ports(view, numbers):
+    items = [item for item in view.port_tree.tree.get_children()
+             if view.port_tree.visible_ports()[int(item)]["port"] in numbers]
+    view.port_tree.tree.selection_set(items)
+    view.update()
+
+
 def test_release_removes_released_port_from_selection_before_refill(view):
-    # The current code clears the whole selection on release complete (as the old grid did), before the refill.
-    # The released port cannot come back, and nothing else is selected afterwards.
-    _select_port(view, 22)
+    # Design (section 3a): only the released port's key leaves the selection; the other selected ports stay.
+    _select_ports(view, [22, 80, 443])
     view.port_scanner.ports = [p for p in _ports() if p["port"] != 22]
-    view._on_release_complete()
-    assert view.selected_ports_list == []
+    view._on_release_complete([view.port_tree.visible_ports()[0]])  # the released port: 22
+    assert sorted(p["port"] for p in view.selected_ports_list) == [80, 443]
+    assert "(2 selected)" in view.count_label.cget("text")
+    assert view.selected_port["port"] in (80, 443)
+    assert view.release_btn.cget("state") == "normal"
     assert all(p["port"] != 22 for p in view.filtered_ports)
 
 
 def test_side_panel_after_release_shows_remaining_port_or_nothing(view):
-    _select_port(view, 22)
+    # Releasing the only selected port leaves the panel empty
+    _select_ports(view, [22])
     view.port_scanner.ports = [p for p in _ports() if p["port"] != 22]
-    view._on_release_complete()
+    released = [p for p in view.port_tree.visible_ports() if p["port"] == 22]
+    view._on_release_complete(released)
     assert view.selected_port is None
     assert view.port_tree.selected_ports() == []
+    assert view.release_btn.cget("state") == "disabled"
 
 
 def test_grouped_view_with_flag_on_still_uses_the_old_grid(view):
