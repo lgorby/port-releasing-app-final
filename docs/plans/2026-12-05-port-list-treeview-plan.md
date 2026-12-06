@@ -1,5 +1,12 @@
 # Port list on a Treeview: plan (for review, no code yet)
 
+**Status (2026-12-05):** design approved by the user (commit de52ada, answers in its section 6: Up and Down only;
+keep the sideways scroll; More moves out of the table). The plan may now be used. **No code yet.** Next: step 1, the
+table fill, starting with `src/services/port_rows.py` (pure helpers and their unit tests), then the Treeview in
+`src/views/port_list.py`. The table fill replaces the flat-view grid; the selection, filter and release code still
+reads the old row widgets, so step 1 must also move those reads to the Treeview (or the app breaks mid-step). Each
+step gets one reviewer round before the next.
+
 Size: **Complex**. Design doc first: `docs/specs/2026-12-05-port-list-treeview-design.md` (DRAFT, approved by the user
 before this plan is used). Branch: `port-list-treeview`, started from `port-insight` (df33801). Not merged anywhere
 until the user says so.
