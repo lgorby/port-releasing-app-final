@@ -36,7 +36,7 @@ class PortManagerApp:
         self.root.geometry("1280x800")
         self.root.minsize(900, 600)
         # Largest size, also when maximised: a bigger window only adds empty space to the list
-        self.root.maxsize(1465, 900)
+        self.root.maxsize(1365, 900)
 
         # Initialize services
         self.win_service_resolver = WinServiceResolver()
