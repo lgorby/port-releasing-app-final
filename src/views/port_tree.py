@@ -10,7 +10,7 @@ from tkinter import ttk
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from ..services.port_rows import TreeRow, risk_tag, sort_rows
-from .port_list_style import tag_colors
+from .port_list_style import TABLE_STYLE, apply_table_style, tag_colors
 
 # (column key, heading text, minimum width in px). Same columns and order as the old list.
 COLUMNS = (
@@ -49,15 +49,14 @@ class PortTree(ttk.Frame):
     def __init__(self, master: tk.Misc, mode: str = "light"):
         super().__init__(master)
         keys = [key for key, _, _ in COLUMNS]
-        self.tree = ttk.Treeview(self, columns=keys, show="headings", selectmode="extended")
+        self.tree = ttk.Treeview(self, columns=keys, show="headings", selectmode="extended", style=TABLE_STYLE)
         for key, heading, minwidth in COLUMNS:
             self.tree.heading(key, text=heading, command=lambda k=key: self.sort_by(k))
             self.tree.column(key, width=minwidth, minwidth=minwidth, stretch=False, anchor="w")
-        for tag, options in tag_colors(mode).items():
-            self.tree.tag_configure(tag, **options)
+        self.apply_mode(mode)
 
-        vsb = ttk.Scrollbar(self, orient="vertical", command=self.tree.yview)
-        hsb = ttk.Scrollbar(self, orient="horizontal", command=self.tree.xview)
+        vsb = ttk.Scrollbar(self, orient="vertical", command=self.tree.yview, style="Port.Vertical.TScrollbar")
+        hsb = ttk.Scrollbar(self, orient="horizontal", command=self.tree.xview, style="Port.Horizontal.TScrollbar")
         self.tree.configure(yscrollcommand=vsb.set, xscrollcommand=hsb.set)
         self.tree.grid(row=0, column=0, sticky="nsew")
         vsb.grid(row=0, column=1, sticky="ns")
@@ -69,6 +68,12 @@ class PortTree(ttk.Frame):
         self._favorites = frozenset()
         self._sort_key: Optional[str] = None
         self._ascending = True
+
+    def apply_mode(self, mode: str) -> None:
+        """Colour the table for "light" or "dark": cells, risk tags, headings, selection and scrollbars."""
+        apply_table_style(ttk.Style(self), mode)
+        for tag, options in tag_colors(mode).items():
+            self.tree.tag_configure(tag, **options)
 
     # --- filling and sorting -------------------------------------------------
 

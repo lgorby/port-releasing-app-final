@@ -220,3 +220,16 @@ def test_no_matching_ports_shows_empty_state_and_clears_selection(view):
     assert view.selected_port is None
     assert view.release_btn.cget("state") == "disabled"
     view._clear_filters()
+
+
+def test_table_colours_follow_the_theme(view):
+    from tkinter import ttk
+
+    from src.views.port_list_style import TABLE_COLORS, TABLE_STYLE
+
+    style = ttk.Style(view.port_tree)
+    for mode in ("dark", "light"):
+        view.port_tree.apply_mode(mode)
+        assert style.lookup(TABLE_STYLE, "fieldbackground") == TABLE_COLORS[mode]["field"]
+        assert style.lookup(f"{TABLE_STYLE}.Heading", "background") == TABLE_COLORS[mode]["heading"]
+    view.port_tree.apply_mode("light")

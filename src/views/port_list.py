@@ -410,9 +410,11 @@ class PortListView(ctk.CTkFrame):
 
         # Treeview table (step 1c): same place as the list; shown only for the flat view when USE_TREEVIEW is on
         if USE_TREEVIEW:
-            self.port_tree = PortTree(self)
+            self.port_tree = PortTree(self, mode=ctk.get_appearance_mode().lower())
             self.port_tree.grid(row=2, column=0, sticky="nsew", padx=10, pady=5)
             self.port_tree.grid_remove()
+            # Re-colour the table when the user toggles light and dark (CustomTkinter calls this back)
+            ctk.AppearanceModeTracker.add(self._on_appearance_change, self)
             self.port_tree.tree.bind("<<TreeviewSelect>>", self._on_tree_select)
             self.port_tree.tree.bind("<Button-1>", self._on_tree_click)
             self.port_tree.tree.bind("<Button-3>", self._on_tree_right_click)
@@ -1906,6 +1908,11 @@ class PortListView(ctk.CTkFrame):
         self.port_tree.fill([self._tree_row(port) for port in self.filtered_ports], favorites=favorites)
         self.port_tree.select_where(lambda port: self._port_key(port) in selected_port_keys)
         self._sync_selection()
+
+    def _on_appearance_change(self, *_args):
+        """The app switched between light and dark: colour the Treeview to match."""
+        if self.port_tree is not None:
+            self.port_tree.apply_mode(ctk.get_appearance_mode().lower())
 
     def _tree_is_shown(self) -> bool:
         """True when the Treeview table is on screen (the flat view with ports)."""

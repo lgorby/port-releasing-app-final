@@ -24,3 +24,34 @@ def tag_colors(mode: str) -> Dict[str, Dict[str, str]]:
     colors = {tag: {"foreground": colour} for tag, colour in RISK_TEXT_COLORS[mode].items()}
     colors[TAG_GROUP] = {"background": GROUP_BACKGROUND[mode]}
     return colors
+
+
+# Table (ttk) colours per mode: field and text, heading, selected row, scrollbars. Read by apply_table_style().
+TABLE_COLORS: Dict[str, Dict[str, str]] = {
+    "light": {"field": "#FFFFFF", "text": "#1A1A1A", "heading": "#DBDBDB", "selected": "#3B8ED0",
+              "selected_text": "#FFFFFF", "trough": "#E5E5E5", "thumb": "#B0B0B0"},
+    "dark": {"field": "#2B2B2B", "text": "#DCE4EE", "heading": "#343638", "selected": "#1F6AA5",
+             "selected_text": "#FFFFFF", "trough": "#1F1F1F", "thumb": "#565B5E"},
+}
+
+# The ttk theme that lets the colours above show (the default Windows theme ignores them)
+TABLE_THEME = "clam"
+TABLE_STYLE = "Port.Treeview"
+
+
+def apply_table_style(style, mode: str) -> None:
+    """Set the Treeview, its headings and its scrollbars to one mode's colours. style is a ttk.Style."""
+    colors = TABLE_COLORS[mode]
+    style.theme_use(TABLE_THEME)
+    style.configure(TABLE_STYLE, background=colors["field"], fieldbackground=colors["field"],
+                    foreground=colors["text"], bordercolor=colors["heading"], lightcolor=colors["field"],
+                    darkcolor=colors["field"])
+    style.map(TABLE_STYLE, background=[("selected", colors["selected"])],
+              foreground=[("selected", colors["selected_text"])])
+    style.configure(f"{TABLE_STYLE}.Heading", background=colors["heading"], foreground=colors["text"],
+                    relief="flat")
+    style.map(f"{TABLE_STYLE}.Heading", background=[("active", colors["trough"])])
+    for orient in ("Vertical", "Horizontal"):
+        name = f"Port.{orient}.TScrollbar"
+        style.configure(name, background=colors["thumb"], troughcolor=colors["trough"],
+                        bordercolor=colors["trough"], arrowcolor=colors["text"])
