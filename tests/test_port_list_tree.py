@@ -233,3 +233,31 @@ def test_table_colours_follow_the_theme(view):
         assert style.lookup(TABLE_STYLE, "fieldbackground") == TABLE_COLORS[mode]["field"]
         assert style.lookup(f"{TABLE_STYLE}.Heading", "background") == TABLE_COLORS[mode]["heading"]
     view.port_tree.apply_mode("light")
+
+
+class CountingScanner(FakeScanner):
+    """Counts the interface lookups: a refresh must not scan the machine a second time for them."""
+
+    def __init__(self, ports):
+        super().__init__(ports)
+        self.interface_lookups = 0
+
+    def get_network_interfaces(self):
+        self.interface_lookups += 1
+        return []
+
+
+def test_refresh_builds_the_interface_list_without_a_second_scan(tk_root):
+    ports = _ports()
+    ports[0]["ip"] = "192.168.1.5"
+    scanner = CountingScanner(ports)
+    original = port_list.USE_TREEVIEW
+    port_list.USE_TREEVIEW = True
+    list_view = port_list.PortListView(tk_root, port_scanner=scanner, classifier=PortClassifier())
+    try:
+        list_view.refresh()
+        assert scanner.interface_lookups == 0
+        assert "192.168.1.5" in list_view.interface_menu.cget("values")
+    finally:
+        list_view.destroy()
+        port_list.USE_TREEVIEW = original
