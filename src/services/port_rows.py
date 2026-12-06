@@ -5,6 +5,7 @@ Used by the port list view (src/views/port_list.py) to fill the table. Every rul
 copied from the old row builder, so the table shows the same text and sorts the same way.
 """
 
+from dataclasses import dataclass
 from typing import Any, Dict, FrozenSet, Optional, Tuple
 
 from .owner_resolver import owner_column_text
@@ -137,3 +138,41 @@ def sort_key(
     else:
         secondary = port_num
     return (is_fav, secondary)
+
+
+@dataclass(frozen=True)
+class TreeRow:
+    """One row of the table: the port, its cell texts by column key, and what sorting needs."""
+
+    port: Dict[str, Any]
+    values: Dict[str, str]
+    risk: str
+    owner_text: str
+    is_favorite: bool
+
+
+def build_row(
+    port: Dict[str, Any],
+    *,
+    risk: str,
+    owner_text: str,
+    is_favorite: bool,
+    now: float,
+    category_name: Optional[str] = None,
+    cve_id: Optional[str] = None,
+    conflict: Optional[str] = None,
+    suspicious: bool = False,
+) -> TreeRow:
+    """Build one table row: every cell text, from the port and the level the classifier gave it."""
+    values = {
+        "star": star_text(is_favorite),
+        "port": str(port.get("port", "")),
+        "protocol": str(port.get("protocol", "")),
+        "process": process_text(port, category_name),
+        "owner": owner_text,
+        "pid": str(port.get("pid", "")),
+        "age": age_text(port.get("process_create_time", 0), now),
+        "connections": connection_text(port),
+        "status": status_text(risk, cve_id, conflict, suspicious),
+    }
+    return TreeRow(port=port, values=values, risk=risk, owner_text=owner_text, is_favorite=is_favorite)

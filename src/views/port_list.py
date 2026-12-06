@@ -26,6 +26,10 @@ from ..services.release_wording import (
     release_many_button_text,
 )
 
+# Step 1b of the Treeview plan: the new table (port_tree.py) is built beside the old grid and is not used yet.
+# False keeps the app exactly as it was. Step 1c switches it to True; step 1d removes this flag.
+USE_TREEVIEW = False
+
 if TYPE_CHECKING:
     from ..services.port_scanner import PortScanner
     from ..services.classifier import PortClassifier

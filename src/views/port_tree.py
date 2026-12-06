@@ -1,0 +1,126 @@
+"""
+Port Tree - The port table as one native Tkinter table (ttk.Treeview). Shows rows; no scanning, no release.
+
+Step 1b of the Treeview plan: this module is built beside the old grid and is not yet used by the app
+(see USE_TREEVIEW in port_list.py). Sorting uses the rules in services/port_rows.py.
+"""
+
+import tkinter as tk
+from tkinter import ttk
+from typing import Dict, List, Optional, Sequence
+
+from ..services.port_rows import TreeRow, risk_tag, sort_key
+from .port_list_style import tag_colors
+
+# (column key, heading text, minimum width in px). Same columns and order as the old list.
+COLUMNS = (
+    ("star", "", 30),
+    ("port", "Port", 50),
+    ("protocol", "Type", 45),
+    ("process", "Process", 90),
+    ("owner", "Owner", 80),
+    ("pid", "PID", 45),
+    ("age", "Age", 45),
+    ("connections", "Connections", 75),
+    ("status", "Safe to release?", 115),
+)
+
+# Header key -> the data column the sort rules use (None: the star column is not sortable)
+SORT_COLUMN: Dict[str, Optional[str]] = {
+    "star": None,
+    "port": "port",
+    "protocol": "protocol",
+    "process": "process",
+    "owner": "_owner",
+    "pid": "pid",
+    "age": "process_create_time",
+    "connections": "connection_count",
+    "status": "_risk",
+}
+
+_ARROWS = {True: " ▲", False: " ▼"}
+
+
+class PortTree(ttk.Frame):
+    """A table of ports: one row per port, sortable by header click, with the selected ports readable."""
+
+    def __init__(self, master: tk.Misc, mode: str = "light"):
+        super().__init__(master)
+        keys = [key for key, _, _ in COLUMNS]
+        self.tree = ttk.Treeview(self, columns=keys, show="headings", selectmode="extended")
+        for key, heading, minwidth in COLUMNS:
+            self.tree.heading(key, text=heading, command=lambda k=key: self.sort_by(k))
+            self.tree.column(key, width=minwidth, minwidth=minwidth, stretch=False, anchor="w")
+        for tag, options in tag_colors(mode).items():
+            self.tree.tag_configure(tag, **options)
+
+        vsb = ttk.Scrollbar(self, orient="vertical", command=self.tree.yview)
+        hsb = ttk.Scrollbar(self, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=vsb.set, xscrollcommand=hsb.set)
+        self.tree.grid(row=0, column=0, sticky="nsew")
+        vsb.grid(row=0, column=1, sticky="ns")
+        hsb.grid(row=1, column=0, sticky="ew")
+        self.grid_rowconfigure(0, weight=1)
+        self.grid_columnconfigure(0, weight=1)
+
+        self._rows: List[TreeRow] = []
+        self._favorites = frozenset()
+        self._sort_key: Optional[str] = None
+        self._ascending = True
+
+    # --- filling and sorting -------------------------------------------------
+
+    def fill(self, rows: Sequence[TreeRow], favorites: Sequence[int] = ()) -> None:
+        """Replace all rows, keep the current sort, and show them."""
+        self._rows = list(rows)
+        self._favorites = frozenset(favorites)
+        self._sort_rows()
+        self._show()
+
+    def sort_by(self, key: str) -> None:
+        """Sort by a header: a new header sorts ascending; the same header again reverses."""
+        if key == self._sort_key:
+            self._ascending = not self._ascending
+        else:
+            self._sort_key = key
+            self._ascending = True
+        self._sort_rows()
+        self._show()
+
+    def _sort_rows(self) -> None:
+        data_column = SORT_COLUMN.get(self._sort_key) if self._sort_key else None
+        reverse = (not self._ascending) if self._sort_key else False
+        self._rows.sort(
+            key=lambda row: sort_key(
+                row.port, data_column, self._favorites, risk=row.risk, owner_text_value=row.owner_text
+            ),
+            reverse=reverse,
+        )
+
+    def _show(self) -> None:
+        tree = self.tree
+        tree.delete(*tree.get_children())
+        for key, heading, _ in COLUMNS:
+            arrow = _ARROWS[self._ascending] if key == self._sort_key else ""
+            tree.heading(key, text=heading + arrow)
+        keys = [key for key, _, _ in COLUMNS]
+        for index, row in enumerate(self._rows):
+            tree.insert("", "end", iid=str(index),
+                        values=[row.values[key] for key in keys],
+                        tags=(risk_tag(row.risk),))
+
+    # --- reading -------------------------------------------------------------
+
+    def row_count(self) -> int:
+        return len(self._rows)
+
+    def visible_ports(self) -> List[dict]:
+        """The port dicts in the order shown."""
+        return [row.port for row in self._rows]
+
+    def selected_ports(self) -> List[dict]:
+        """The port dicts of the selected rows, in the order shown."""
+        return [self._rows[int(iid)].port for iid in self.tree.selection()]
+
+    def set_column_width(self, key: str, width: int) -> None:
+        self.tree.column(key, width=width)
