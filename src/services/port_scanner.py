@@ -305,26 +305,7 @@ class PortScanner:
         Returns:
             List of unique IP addresses with ports bound to them
         """
-        ports = self.scan()
-        interfaces = set()
-
-        for port in ports:
-            ip = port.get("ip", "")
-            if ip:
-                interfaces.add(ip)
-
-        # Sort interfaces: localhost first, then by IP
-        def sort_key(ip):
-            if ip in ("127.0.0.1", "::1", "localhost"):
-                return (0, ip)
-            elif ip.startswith("0.0.0.0") or ip == "::":
-                return (1, ip)
-            elif ip.startswith("192.168.") or ip.startswith("10.") or ip.startswith("172."):
-                return (2, ip)
-            else:
-                return (3, ip)
-
-        return sorted(interfaces, key=sort_key)
+        return interfaces_from_ports(self.scan())
 
     @staticmethod
     def is_localhost(ip: str) -> bool:
@@ -404,3 +385,21 @@ class PortScanner:
             return hostname
         except (socket.herror, socket.gaierror, OSError):
             return ip
+
+
+def interfaces_from_ports(ports: List[Dict[str, Any]]) -> List[str]:
+    """The unique IP addresses the ports are bound to, localhost first. Uses ports already scanned (no new scan)."""
+    interfaces = {port.get("ip", "") for port in ports if port.get("ip", "")}
+
+    # Sort interfaces: localhost first, then by IP
+    def sort_key(ip):
+        if ip in ("127.0.0.1", "::1", "localhost"):
+            return (0, ip)
+        elif ip.startswith("0.0.0.0") or ip == "::":
+            return (1, ip)
+        elif ip.startswith("192.168.") or ip.startswith("10.") or ip.startswith("172."):
+            return (2, ip)
+        else:
+            return (3, ip)
+
+    return sorted(interfaces, key=sort_key)

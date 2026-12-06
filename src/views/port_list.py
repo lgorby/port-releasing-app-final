@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Callable, Optional, List, Dict, Any
 
 from ..components.themed_menu import make_menu
 from ..services.port_rows import build_row, count_text
+from ..services.port_scanner import interfaces_from_ports
 from ..services.owner_resolver import (
     OWNER_FILTERS,
     OWNER_SERVICE,
@@ -823,7 +824,7 @@ class PortListView(ctk.CTkFrame):
 
     def _update_interface_options(self):
         """Update the network interface dropdown with available interfaces."""
-        interfaces = self.port_scanner.get_network_interfaces()
+        interfaces = interfaces_from_ports(self.ports)  # the ports from this refresh: no second scan
 
         # Build options list: All, Localhost, External, then specific IPs
         options = ["All", "Localhost", "External"]
