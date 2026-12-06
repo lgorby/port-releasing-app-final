@@ -28,8 +28,9 @@ def tag_colors(mode: str) -> Dict[str, Dict[str, str]]:
 
 # Table (ttk) colours per mode: field and text, heading, selected row, scrollbars. Read by apply_table_style().
 TABLE_COLORS: Dict[str, Dict[str, str]] = {
-    "light": {"field": "#FFFFFF", "text": "#1A1A1A", "heading": "#DBDBDB", "selected": "#3B8ED0",
-              "selected_text": "#FFFFFF", "trough": "#E5E5E5", "thumb": "#B0B0B0"},
+    # field = the app's panel colour in each mode (CustomTkinter "gray86" / "gray17"), so the table is not a white box
+    "light": {"field": "#DBDBDB", "text": "#1A1A1A", "heading": "#C2C2C2", "selected": "#3B8ED0",
+              "selected_text": "#FFFFFF", "trough": "#D0D0D0", "thumb": "#9A9A9A"},
     "dark": {"field": "#2B2B2B", "text": "#DCE4EE", "heading": "#343638", "selected": "#1F6AA5",
              "selected_text": "#FFFFFF", "trough": "#1F1F1F", "thumb": "#565B5E"},
 }

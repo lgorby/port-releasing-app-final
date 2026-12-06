@@ -257,3 +257,13 @@ def test_release_looks_off_when_nothing_is_selected(view):
     _select_port(view, 22)
     assert view.release_btn.cget("state") == "normal"
     assert view.release_btn.cget("fg_color") != ACTION_DISABLED_COLOR
+
+
+def test_table_field_matches_the_app_panels_in_both_modes(tk_root):
+    import customtkinter as ctk
+
+    from src.views.port_list_style import TABLE_COLORS
+
+    light_panel, dark_panel = ctk.ThemeManager.theme["CTkFrame"]["fg_color"]  # e.g. ("gray86", "gray17")
+    assert tk_root.winfo_rgb(TABLE_COLORS["light"]["field"]) == tk_root.winfo_rgb(light_panel)
+    assert tk_root.winfo_rgb(TABLE_COLORS["dark"]["field"]) == tk_root.winfo_rgb(dark_panel)
