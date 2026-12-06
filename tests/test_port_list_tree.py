@@ -233,3 +233,15 @@ def test_table_colours_follow_the_theme(view):
         assert style.lookup(TABLE_STYLE, "fieldbackground") == TABLE_COLORS[mode]["field"]
         assert style.lookup(f"{TABLE_STYLE}.Heading", "background") == TABLE_COLORS[mode]["heading"]
     view.port_tree.apply_mode("light")
+
+
+def test_narrow_column_cuts_text_with_an_ellipsis_and_keeps_the_selection(view):
+    _select_port(view, 22)
+    view.port_tree.set_column_width("process", 40)
+    view.port_tree.refit()
+    shown_texts = [view.port_tree.tree.item(item, "values")[3] for item in view.port_tree.tree.get_children()]
+    assert all(text.endswith("…") for text in shown_texts)
+    assert [p["port"] for p in view.port_tree.selected_ports()] == [22]
+    view.port_tree.set_column_width("process", 130)
+    view.port_tree.refit()
+    assert view.port_tree.tree.item(view.port_tree.tree.get_children()[0], "values")[3] == "sshd.exe"

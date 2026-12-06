@@ -215,3 +215,25 @@ def test_sort_rows_risk_column_keeps_favourites_first_in_both_directions():
     favorites = frozenset({1})
     assert _numbers(sort_rows(rows, "_risk", favorites, ascending=True)) == [1, 2, 3]
     assert _numbers(sort_rows(rows, "_risk", favorites, ascending=False)) == [1, 3, 2]
+
+
+def test_fit_text_keeps_text_that_fits():
+    from src.services.port_rows import fit_text
+
+    assert fit_text("abc", 10, len) == "abc"
+
+
+def test_fit_text_cuts_to_the_longest_piece_that_fits_with_an_ellipsis():
+    from src.services.port_rows import fit_text
+
+    assert fit_text("abcdefghij", 6, len) == "abcde…"  # "abcde…" is 6 wide; one more letter would not fit
+
+
+def test_count_text_wording_for_one_and_many_ports():
+    from src.services.port_rows import count_text
+
+    assert count_text(0, 0) == "0 ports found"
+    assert count_text(1, 0) == "1 port found"
+    assert count_text(154, 0) == "154 ports found"
+    assert count_text(1, 1) == "1 port found (1 selected)"
+    assert count_text(154, 40) == "154 ports found (40 selected)"

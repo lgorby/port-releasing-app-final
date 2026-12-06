@@ -197,3 +197,28 @@ def sort_rows(
     other_rows = [row for row in rows if row.port.get("port", 0) not in favorites]
     return (sorted(favorite_rows, key=column_value, reverse=reverse)
             + sorted(other_rows, key=column_value, reverse=reverse))
+
+
+ELLIPSIS = "…"
+
+
+def fit_text(text: str, width_px: float, measure) -> str:
+    """The text, cut and ending in "…" when it is wider than width_px. measure(text) gives its width in pixels."""
+    if measure(text) <= width_px:
+        return text
+    lo, hi = 0, len(text)  # find the longest cut that still fits with the "…" mark
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if measure(text[:mid].rstrip() + ELLIPSIS) <= width_px:
+            lo = mid
+        else:
+            hi = mid - 1
+    return text[:lo].rstrip() + ELLIPSIS
+
+
+def count_text(total: int, selected: int) -> str:
+    """The result line under the filters, e.g. "1 port found (1 selected)" or "154 ports found"."""
+    noun = "port found" if total == 1 else "ports found"
+    if selected == 0:
+        return f"{total} {noun}"
+    return f"{total} {noun} ({selected} selected)"

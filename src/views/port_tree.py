@@ -9,7 +9,9 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from ..services.port_rows import TreeRow, risk_tag, sort_rows
+from tkinter import font as tkfont
+
+from ..services.port_rows import TreeRow, fit_text, risk_tag, sort_rows
 from .port_list_style import TABLE_STYLE, apply_table_style, tag_colors
 
 # (column key, heading text, minimum width in px). Same columns and order as the old list.
@@ -17,8 +19,8 @@ COLUMNS = (
     ("star", "", 30),
     ("port", "Port", 50),
     ("protocol", "Type", 45),
-    ("process", "Process", 90),
-    ("owner", "Owner", 80),
+    ("process", "Process", 130),
+    ("owner", "Owner", 160),
     ("pid", "PID", 45),
     ("age", "Age", 45),
     ("connections", "Connections", 75),
@@ -39,6 +41,8 @@ SORT_COLUMN: Dict[str, Optional[str]] = {
 }
 
 COLUMN_KEYS = tuple(key for key, _, _ in COLUMNS)
+
+CELL_PADDING = 12  # pixels kept free in each cell, so the text does not touch the divider
 
 _ARROWS = {True: " ▲", False: " ▼"}
 
@@ -64,6 +68,8 @@ class PortTree(ttk.Frame):
         self.grid_rowconfigure(0, weight=1)
         self.grid_columnconfigure(0, weight=1)
 
+        self.tree.bind("<ButtonRelease-1>", self._on_release, add="+")  # a column may have been dragged
+        self._widths = self._current_widths()
         self._rows: List[TreeRow] = []
         self._favorites = frozenset()
         self._sort_key: Optional[str] = None
@@ -108,8 +114,29 @@ class PortTree(ttk.Frame):
         keys = [key for key, _, _ in COLUMNS]
         for index, row in enumerate(self._rows):
             tree.insert("", "end", iid=str(index),
-                        values=[row.values[key] for key in keys],
+                        values=[self._cell_text(key, row.values[key]) for key in keys],
                         tags=(risk_tag(row.risk),))
+
+    def _cell_text(self, key: str, text: str) -> str:
+        """The text as it fits its column now: cut with "…" when the column is too narrow for it."""
+        room = self.tree.column(key, option="width") - CELL_PADDING
+        return fit_text(text, room, tkfont.nametofont("TkDefaultFont").measure)
+
+    def _current_widths(self) -> tuple:
+        return tuple(self.tree.column(key, option="width") for key, _, _ in COLUMNS)
+
+    def _on_release(self, event=None) -> None:
+        """After a mouse release: if a column was dragged, cut the texts again. Selection is kept."""
+        if self._current_widths() != self._widths:
+            self._widths = self._current_widths()
+            self.refit()
+
+    def refit(self) -> None:
+        """Cut or restore every cell text for the current column widths, without refilling (selection kept)."""
+        keys = [key for key, _, _ in COLUMNS]
+        for iid in self.tree.get_children():
+            row = self._rows[int(iid)]
+            self.tree.item(iid, values=[self._cell_text(key, row.values[key]) for key in keys])
 
     # --- reading -------------------------------------------------------------
 

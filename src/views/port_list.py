@@ -8,7 +8,7 @@ import customtkinter as ctk
 from typing import TYPE_CHECKING, Callable, Optional, List, Dict, Any
 
 from ..components.themed_menu import make_menu
-from ..services.port_rows import build_row
+from ..services.port_rows import build_row, count_text
 from ..services.owner_resolver import (
     OWNER_FILTERS,
     OWNER_SERVICE,
@@ -298,7 +298,7 @@ class PortListView(ctk.CTkFrame):
         # Result count - Row 1, Column 10
         self.count_label = ctk.CTkLabel(
             self.filter_frame,
-            text="0 ports found",
+            text=count_text(0, 0),
             font=ctk.CTkFont(size=12),
         )
         self.count_label.grid(row=1, column=10, padx=10, pady=5, sticky="e")
@@ -1001,7 +1001,7 @@ class PortListView(ctk.CTkFrame):
         self._sort_ports()
 
         self._update_list()
-        self.count_label.configure(text=f"{len(self.filtered_ports)} ports found")
+        self.count_label.configure(text=count_text(len(self.filtered_ports), 0))
 
     def _is_localhost_ip(self, ip: str) -> bool:
         """Check if an IP address is a localhost address."""
@@ -2002,12 +2002,7 @@ class PortListView(ctk.CTkFrame):
     def _update_selection_count(self):
         """Update the selection count display in the UI."""
         count = len(self.selected_indices)
-        if count == 0:
-            self.count_label.configure(text=f"{len(self.filtered_ports)} ports found")
-        elif count == 1:
-            self.count_label.configure(text=f"{len(self.filtered_ports)} ports found (1 selected)")
-        else:
-            self.count_label.configure(text=f"{len(self.filtered_ports)} ports found ({count} selected)")
+        self.count_label.configure(text=count_text(len(self.filtered_ports), count))
 
     def _on_select_all(self, event=None):
         """Handle Ctrl+A to select all visible rows."""
