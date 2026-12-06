@@ -60,6 +60,9 @@ class RoundedMenu:
         self._parent = parent
         self._entries: list = []  # (label, command, enabled) or None for a separator
         self._window: Optional[tk.Toplevel] = None
+        self._buttons: list = []  # (button, enabled, command) for each item, in order
+        self._highlight = -1  # index in _buttons of the item the keyboard is on; -1 = none
+        self._colors: dict = {}
 
     def add_command(self, label: str = "", command: Optional[Callable[[], None]] = None,
                     state: str = "normal", **_options) -> None:
@@ -81,10 +84,13 @@ class RoundedMenu:
                              border_width=1, border_color=colors["line"])
         panel.pack(padx=2, pady=2)
         items = [entry for entry in self._entries if entry is not None]
+        self._colors = colors
+        self._buttons = []
+        self._highlight = -1
         for index, (label, command, enabled) in enumerate(items):
             if index > 0:  # a line between every two items
                 tk.Frame(panel, height=1, bg=colors["line"]).pack(fill="x", padx=8)
-            ctk.CTkButton(
+            button = ctk.CTkButton(
                 panel,
                 text=label,
                 anchor="w",
@@ -97,16 +103,48 @@ class RoundedMenu:
                 font=ctk.CTkFont(family="Segoe UI", size=12),
                 state="normal" if enabled else "disabled",
                 command=lambda c=command: self._run(c),
-            ).pack(fill="x", padx=4, pady=0)
+            )
+            button.pack(fill="x", padx=4, pady=0)
+            self._buttons.append((button, enabled, command))
         top.geometry(f"+{int(x)}+{int(y)}")
         top.update_idletasks()
         _round_corners(top, self.CORNER)
         top.deiconify()
         top.bind("<Escape>", lambda _e: self._close())
+        top.bind("<Up>", lambda _e: self._move(-1))
+        top.bind("<Down>", lambda _e: self._move(1))
+        top.bind("<Return>", lambda _e: self._activate_highlighted())
         top.bind("<FocusOut>", self._on_focus_out)
         top.lift()
         top.focus_force()
         self._window = top
+
+    def _move(self, step: int) -> None:
+        """Move the keyboard highlight up or down, skipping items that are disabled. Wraps at the ends."""
+        count = len(self._buttons)
+        if count == 0:
+            return
+        index = self._highlight
+        for _ in range(count):
+            index = (index + step) % count
+            if self._buttons[index][1]:
+                self._set_highlight(index)
+                return
+
+    def _set_highlight(self, index: int) -> None:
+        if 0 <= self._highlight < len(self._buttons):
+            old_button = self._buttons[self._highlight][0]
+            old_button.configure(fg_color="transparent", text_color=self._colors["fg"])
+        self._highlight = index
+        button = self._buttons[index][0]
+        button.configure(fg_color=self._colors["active_bg"], text_color=self._colors["active_fg"])
+
+    def _activate_highlighted(self) -> None:
+        """Return runs the highlighted item, as a native menu does."""
+        if 0 <= self._highlight < len(self._buttons):
+            _button, enabled, command = self._buttons[self._highlight]
+            if enabled:
+                self._run(command)
 
     def grab_release(self) -> None:
         """Kept for the callers that used the native menu; the rounded menu needs no grab release."""
