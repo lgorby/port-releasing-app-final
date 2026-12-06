@@ -54,3 +54,36 @@ def test_return_runs_the_highlighted_item(tk_root):
     menu._activate_highlighted()
     assert calls == ["go"]
     assert menu._window is None
+
+
+def test_popup_menu_turns_entries_into_items_lines_and_disabled_items(tk_root, monkeypatch):
+    from src.components import themed_menu
+
+    made = []
+
+    class Recorder:
+        def __init__(self, parent):
+            self.calls = []
+            made.append(self)
+
+        def add_command(self, label="", command=None, state="normal"):
+            self.calls.append(("command", label, state))
+
+        def add_separator(self):
+            self.calls.append(("separator",))
+
+        def tk_popup(self, x, y):
+            self.calls.append(("popup", x, y))
+
+        def grab_release(self):
+            self.calls.append(("release",))
+
+    monkeypatch.setattr(themed_menu, "make_menu", lambda parent: Recorder(parent))
+    themed_menu.popup_menu(tk_root, [("One", lambda: None), None, ("Off", None, False)], 5, 6)
+    assert made[0].calls == [
+        ("command", "One", "normal"),
+        ("separator",),
+        ("command", "Off", "disabled"),
+        ("popup", 5, 6),
+        ("release",),
+    ]

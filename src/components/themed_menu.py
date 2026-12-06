@@ -182,3 +182,25 @@ class RoundedMenu:
 def make_menu(parent) -> RoundedMenu:
     """Create an empty menu styled for the current appearance mode, with rounded corners."""
     return RoundedMenu(parent)
+
+
+def popup_menu(parent, entries, x: int, y: int) -> None:
+    """Show a menu at (x, y), in screen pixels. Every menu in the app opens through this function.
+
+    entries: one item per entry, in order.
+      (label, command)         a normal item
+      (label, command, False)  an item shown greyed out, which cannot be picked
+      None                     a line between groups of items
+    """
+    menu = make_menu(parent)
+    for entry in entries:
+        if entry is None:
+            menu.add_separator()
+            continue
+        label, command, *rest = entry
+        enabled = rest[0] if rest else True
+        menu.add_command(label=label, command=command, state="normal" if enabled else "disabled")
+    try:
+        menu.tk_popup(x, y)
+    finally:
+        menu.grab_release()

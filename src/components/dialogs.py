@@ -3,7 +3,7 @@ Dialog Components - Confirmation and warning dialogs.
 """
 
 import customtkinter as ctk
-from .themed_menu import make_menu
+from .themed_menu import popup_menu
 from typing import Callable, Optional
 
 
@@ -2147,27 +2147,12 @@ class CategoryManagementDialog(ctk.CTkToplevel):
         # Select the category first
         self._select_category(category_id)
 
-        # Create context menu
-        context_menu = make_menu(self)
-        context_menu.add_command(
-            label="Edit",
-            command=lambda: None,  # Category already selected, editor is shown
-        )
-        context_menu.add_command(
-            label="Rename",
-            command=lambda: self._rename_category(category_id),
-        )
-        context_menu.add_separator()
-        context_menu.add_command(
-            label="Delete",
-            command=lambda: self._on_delete(),
-        )
-
-        # Show the menu at cursor position
-        try:
-            context_menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            context_menu.grab_release()
+        popup_menu(self, [
+            ("Edit", lambda: None),  # Category already selected, editor is shown
+            ("Rename", lambda: self._rename_category(category_id)),
+            None,
+            ("Delete", lambda: self._on_delete()),
+        ], event.x_root, event.y_root)
 
     def _rename_category(self, category_id: str):
         """Show a dialog to rename a category.

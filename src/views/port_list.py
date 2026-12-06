@@ -7,7 +7,7 @@ import time
 import customtkinter as ctk
 from typing import TYPE_CHECKING, Callable, Optional, List, Dict, Any, Tuple
 
-from ..components.themed_menu import make_menu
+from ..components.themed_menu import popup_menu
 from ..services.port_rows import build_row, count_text, group_cell_texts
 from ..services.port_scanner import interfaces_from_ports
 from ..services.owner_resolver import (
@@ -479,19 +479,14 @@ class PortListView(ctk.CTkFrame):
         """Open the More menu under its button."""
         if not self.selected_port:
             return
-        # Built on each open so it follows the current light or dark mode
-        more_menu = make_menu(self)
         # Force Kill is only offered for Critical ports; other ports get a note instead
         if self._risk_level(self.selected_port) == "critical":
-            more_menu.add_command(label="Force kill this port...", command=self._on_force_kill_click)
+            entries = [("Force kill this port...", self._on_force_kill_click)]
         else:
-            more_menu.add_command(label="No extra actions for this port", state="disabled")
+            entries = [("No extra actions for this port", None, False)]
         x = self.more_btn.winfo_rootx()
         y = self.more_btn.winfo_rooty() + self.more_btn.winfo_height()
-        try:
-            more_menu.tk_popup(x, y)
-        finally:
-            more_menu.grab_release()
+        popup_menu(self, entries, x, y)
 
     def _insight_lines_for(self, port: Dict[str, Any], level: Optional[str]) -> List[str]:
         """The plain notes for one port (table entry, program note, group note). Logic lives in port_insight."""
@@ -1008,20 +1003,31 @@ class PortListView(ctk.CTkFrame):
             self._on_row_right_click(event, index, port)
 
     def _on_program_right_click(self, event, program: str):
-        """Menu for a program row: select all its ports, or open or close it."""
-        context_menu = make_menu(self.winfo_toplevel())
-        context_menu.add_command(
-            label=f"Select all in '{program}'",
-            command=lambda: self._select_group(program)
+        """Menu for a program row: the same selection items as the flat row menu, for all the program's ports."""
+        popup_menu(self.winfo_toplevel(), self._program_menu_entries(program), event.x_root, event.y_root)
+
+    def _program_menu_entries(self, program: str) -> list:
+        program_ports = [port for port in self.filtered_ports if port.get("process") == program]
+        selected_program_ports = sum(
+            1 for idx in self.selected_indices
+            if 0 <= idx < len(self.filtered_ports) and self.filtered_ports[idx].get("process") == program
         )
-        if program in self.expanded_groups:
-            context_menu.add_command(label="Collapse", command=lambda: self._toggle_group_expand(program))
-        else:
-            context_menu.add_command(label="Expand", command=lambda: self._toggle_group_expand(program))
-        try:
-            context_menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            context_menu.grab_release()
+        entries = [
+            (("Collapse" if program in self.expanded_groups else "Expand"),
+             lambda: self._toggle_group_expand(program)),
+            None,
+        ]
+        if len(program_ports) > 1 and selected_program_ports < len(program_ports):
+            entries.append((f"Select All Ports for '{program}' ({len(program_ports)})",
+                            lambda: self._select_ports_for_process(program)))
+        if selected_program_ports > 0:
+            entries.append((f"Deselect All Ports for '{program}'",
+                            lambda: self._deselect_ports_for_process(program)))
+        entries.append(None)
+        entries.append(("Select All (Ctrl+A)", self._on_select_all))
+        if self.selected_indices:
+            entries.append(("Clear Selection", self._clear_all_selection))
+        return entries
 
     def _sync_selection(self):
         """The one place that copies the table's selection into the side panel, the count and the Release targets."""
@@ -1088,137 +1094,53 @@ class PortListView(ctk.CTkFrame):
             self.port_tree.select_where(lambda p: self._port_key(p) == key)
             self._sync_selection()
             self.port_tree.show_selection()
+        popup_menu(self.winfo_toplevel(), self._row_menu_entries(port), event.x_root, event.y_root)
 
-        # Get port info for context menu
+    def _row_menu_entries(self, port: Dict[str, Any]) -> list:
+        """The items of the flat row menu for one port, in order. Groups are split by lines."""
         port_num = port.get("port", 0)
         process_name = port.get("process", "Unknown")
         pid = port.get("pid", 0)
-
-        # Count how many ports belong to this process
-        process_port_count = sum(
-            1 for p in self.filtered_ports if p.get("process") == process_name
-        )
-
-        # Check how many ports of this process are already selected
+        process_port_count = sum(1 for p in self.filtered_ports if p.get("process") == process_name)
         selected_process_ports = sum(
             1 for idx in self.selected_indices
-            if 0 <= idx < len(self.filtered_ports) and
-               self.filtered_ports[idx].get("process") == process_name
+            if 0 <= idx < len(self.filtered_ports) and self.filtered_ports[idx].get("process") == process_name
         )
-
-        # Count selected ports for multi-selection context
         selected_count = len(self.selected_indices)
+        is_favorite = bool(self.favorites_service and self.favorites_service.is_favorite(port_num))
 
-        # Create context menu
-        context_menu = make_menu(self.winfo_toplevel())
-
-        # === FAVORITES SECTION ===
-        # Check if port is already a favorite
-        is_favorite = False
-        if self.favorites_service:
-            is_favorite = self.favorites_service.is_favorite(port_num)
-
-        if is_favorite:
-            context_menu.add_command(
-                label=f"★ Remove from Favorites",
-                command=lambda pn=port_num: self._toggle_favorite(pn)
-            )
-        else:
-            context_menu.add_command(
-                label=f"☆ Add to Favorites",
-                command=lambda pn=port_num: self._toggle_favorite(pn)
-            )
-
-        context_menu.add_separator()
-
-        # === QUICK ACTIONS SECTION ===
-        # Release Port(s) option - works with multi-selection
+        entries = [
+            (("★ Remove from Favorites" if is_favorite else "☆ Add to Favorites"),
+             lambda pn=port_num: self._toggle_favorite(pn)),
+            None,
+            ((f"Release {selected_count} Selected Ports" if selected_count > 1 else f"Release Port {port_num}"),
+             self._on_release_click),
+            None,
+            (f"Copy Port Number ({port_num})", lambda: self._copy_to_clipboard(str(port_num))),
+            (f"Copy Process Name ({process_name})", lambda: self._copy_to_clipboard(process_name)),
+            (f"Copy PID ({pid})", lambda: self._copy_to_clipboard(str(pid))),
+        ]
         if selected_count > 1:
-            context_menu.add_command(
-                label=f"Release {selected_count} Selected Ports",
-                command=self._on_release_click
-            )
-        else:
-            context_menu.add_command(
-                label=f"Release Port {port_num}",
-                command=self._on_release_click
-            )
-
-        context_menu.add_separator()
-
-        # === COPY OPTIONS SECTION ===
-        context_menu.add_command(
-            label=f"Copy Port Number ({port_num})",
-            command=lambda: self._copy_to_clipboard(str(port_num))
-        )
-        context_menu.add_command(
-            label=f"Copy Process Name ({process_name})",
-            command=lambda: self._copy_to_clipboard(process_name)
-        )
-        context_menu.add_command(
-            label=f"Copy PID ({pid})",
-            command=lambda: self._copy_to_clipboard(str(pid))
-        )
-
-        # Copy all selected ports if multiple selected
-        if selected_count > 1:
-            context_menu.add_command(
-                label=f"Copy {selected_count} Selected Port Numbers",
-                command=self._copy_selected_ports
-            )
-
-        context_menu.add_separator()
-
-        # === VIEW/FILTER OPTIONS SECTION ===
-        context_menu.add_command(
-            label="View Connection Details",
-            command=lambda p=port: self._show_connection_details(None, p)
-        )
-
-        context_menu.add_command(
-            label="View Process Details",
-            command=lambda: self._show_process_details(port)
-        )
-
-        context_menu.add_separator()
-
-        context_menu.add_command(
-            label=f"Filter by '{process_name}'",
-            command=lambda: self._filter_by_process(process_name)
-        )
-
-        context_menu.add_separator()
-
-        # === SELECTION OPTIONS SECTION ===
-        # Add "Select all ports for this process" option
+            entries.append((f"Copy {selected_count} Selected Port Numbers", self._copy_selected_ports))
+        entries += [
+            None,
+            ("View Connection Details", lambda: self._show_connection_details(None, port)),
+            ("View Process Details", lambda: self._show_process_details(port)),
+            None,
+            (f"Filter by '{process_name}'", lambda: self._filter_by_process(process_name)),
+            None,
+        ]
         if process_port_count > 1:
             if selected_process_ports < process_port_count:
-                context_menu.add_command(
-                    label=f"Select All Ports for '{process_name}' ({process_port_count})",
-                    command=lambda: self._select_ports_for_process(process_name)
-                )
+                entries.append((f"Select All Ports for '{process_name}' ({process_port_count})",
+                                lambda: self._select_ports_for_process(process_name)))
             if selected_process_ports > 0:
-                context_menu.add_command(
-                    label=f"Deselect All Ports for '{process_name}'",
-                    command=lambda: self._deselect_ports_for_process(process_name)
-                )
-
-        context_menu.add_command(
-            label="Select All (Ctrl+A)",
-            command=self._on_select_all
-        )
-
+                entries.append((f"Deselect All Ports for '{process_name}'",
+                                lambda: self._deselect_ports_for_process(process_name)))
+        entries.append(("Select All (Ctrl+A)", self._on_select_all))
         if self.selected_indices:
-            context_menu.add_command(
-                label="Clear Selection",
-                command=self._clear_all_selection
-            )
-
-        # Display the context menu at cursor position
-        try:
-            context_menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            context_menu.grab_release()
+            entries.append(("Clear Selection", self._clear_all_selection))
+        return entries
 
     def _select_ports_for_process(self, process_name: str):
         """Select all ports belonging to a specific process (added to the current selection)."""

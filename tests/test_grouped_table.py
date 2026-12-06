@@ -5,7 +5,7 @@ Uses the same hidden list view and fake scanner as test_port_list_tree.py.
 
 import time
 
-from tests.test_port_list_tree import _numbers, _reset, view  # noqa: F401  (fixtures)
+from tests.test_port_list_tree import _numbers, _reset, _select_port, view  # noqa: F401  (fixtures)
 from src.views import port_list
 
 
@@ -14,26 +14,15 @@ class FakeEvent:
     y_root = 10
 
 
-class RecordingMenu:
-    """Stands in for the rounded menu: records the labels it was given."""
+def _capture_menu(monkeypatch):
+    """Replace the shared popup with a recorder; returns the list that receives each menu's entries."""
+    shown = []
+    monkeypatch.setattr(port_list, "popup_menu", lambda parent, entries, x, y: shown.append(entries))
+    return shown
 
-    created = []
 
-    def __init__(self, parent):
-        self.labels = []
-        RecordingMenu.created.append(self)
-
-    def add_command(self, label="", command=None, **_options):
-        self.labels.append(label)
-
-    def add_separator(self, **_options):
-        pass
-
-    def tk_popup(self, x, y):
-        pass
-
-    def grab_release(self):
-        pass
+def _labels(entries):
+    return [entry[0] for entry in entries if entry is not None]
 
 
 def _grouped(view):
@@ -91,22 +80,43 @@ def test_expand_button_says_collapse_all_only_when_every_group_is_open(view):
     view.expanded_groups.clear()
 
 
-def test_right_click_on_a_program_row_offers_select_and_expand(view, monkeypatch):
+def test_right_click_on_a_program_row_offers_expand_and_the_flat_selection_items(view, monkeypatch):
     _grouped(view)
     view.expanded_groups.clear()
-    RecordingMenu.created = []
-    monkeypatch.setattr(port_list, "make_menu", lambda parent: RecordingMenu(parent))
+    view.port_tree.clear_selection()
+    shown = _capture_menu(monkeypatch)
     view._on_program_right_click(FakeEvent(), "httpd.exe")
-    menu = RecordingMenu.created[-1]
-    assert menu.labels == ["Select all in 'httpd.exe'", "Expand"]
+    assert _labels(shown[-1]) == ["Expand", "Select All Ports for 'httpd.exe' (2)", "Select All (Ctrl+A)"]
 
 
 def test_right_click_on_an_open_program_row_offers_collapse(view, monkeypatch):
     _grouped(view)
     view.expanded_groups.clear()
     view.expanded_groups.add("httpd.exe")
-    RecordingMenu.created = []
-    monkeypatch.setattr(port_list, "make_menu", lambda parent: RecordingMenu(parent))
+    shown = _capture_menu(monkeypatch)
     view._on_program_right_click(FakeEvent(), "httpd.exe")
-    assert RecordingMenu.created[-1].labels == ["Select all in 'httpd.exe'", "Collapse"]
+    assert _labels(shown[-1])[0] == "Collapse"
     view.expanded_groups.clear()
+
+
+def test_program_menu_adds_deselect_once_some_of_its_ports_are_selected(view, monkeypatch):
+    view._on_view_mode_change("Flat")
+    _select_port(view, 80)
+    shown = _capture_menu(monkeypatch)
+    view._on_program_right_click(FakeEvent(), "httpd.exe")
+    labels = _labels(shown[-1])
+    assert "Deselect All Ports for 'httpd.exe'" in labels
+    assert "Clear Selection" in labels
+
+
+def test_flat_row_menu_offers_the_same_selection_items_as_the_program_menu(view, monkeypatch):
+    view._on_view_mode_change("Flat")
+    view.port_tree.clear_selection()
+    view._sync_selection()
+    shown = _capture_menu(monkeypatch)
+    row = view.filtered_ports[1]  # an httpd.exe port
+    view._on_row_right_click(FakeEvent(), 1, row)
+    labels = _labels(shown[-1])
+    assert "Select All Ports for 'httpd.exe' (2)" in labels
+    assert "Select All (Ctrl+A)" in labels
+    assert "Clear Selection" in labels
