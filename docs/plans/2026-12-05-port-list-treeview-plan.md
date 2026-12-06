@@ -8,10 +8,24 @@ Done:
 - 1b: Treeview beside the grid, flag off (16ea8af, APPROVED).
 - 1c-1: flat view on the Treeview behind the flag, flag still False (7a271a8, APPROVED); release removes only the
   released ports (195a0df, APPROVED); order change and release rule recorded (7ed4ac2, APPROVED).
-- 1c-2: `USE_TREEVIEW = True`; selection, Ctrl+A, right-click menu, select by process, Ctrl+Shift+P, dashboard
-  Resolve, release, force kill, star and Connections / Safe clicks moved to the Treeview through `_sync_selection()`.
-  Grouped view stays on the old grid. Commit pending review (see the 1c-2 note below). Tests: 196 passed.
-  Window checks (1280 px, screenshots, arrow keys, Ctrl and Shift clicks, light and dark) NOT yet run.
+- 1c-2 APPROVED by the reviewer on 9fb0403 (includes 3bd2f07 and the theme fix). Selection, Ctrl+A, right-click
+  menu, select by process, Ctrl+Shift+P, dashboard Resolve, release, force kill, star and Connections / Safe clicks
+  moved to the Treeview through `_sync_selection()`. Grouped view stays on the old grid. Tests: 197 passed.
+  Window checks done on screen at 1280 px (screenshots in the scratchpad, not in the repo).
+  - Real list refresh target (under 0.3 s): NOT MET. The target is the user's decision; it is not changed here.
+    Median of 3 full refreshes, real scanner, same run, same machine, hidden window (about 150 rows):
+    | Part | Old grid (flag off) | Treeview (flag on) |
+    |---|---|---|
+    | Scan (first call inside refresh) | 0.51 s | 0.53 s |
+    | Table refill | 2.52 s | 0.006 s |
+    | Other work (second scan, filters, row data) | 0.52 s | 0.57 s |
+    | Total refresh | 3.54 s | 1.11 s |
+    The refresh scans the machine twice: once for the list and once for the interface dropdown
+    (`_update_interface_options` calls `get_network_interfaces`, which scans again). Removing the second scan is a
+    separate change to refresh code outside the table; not done, only if the user asks.
+  - Not checked on screen: the Safe-to-release click on a row with a vulnerability (no row clicked had one).
+    Ctrl+A and Ctrl+Shift+P: checked from the code path only, not counted on screen.
+- Step 1d waits for the user's decision on the refresh target. The grouped-view and cleanup changes do not touch the refresh path.
 
 HANDOVER (2026-12-05, for a new session; reviewer asked for it):
 - Branch `port-list-treeview`. Last approved: 195a0df (fix) and 7ed4ac2 (docs). Nothing for 1c-2 is written yet.
