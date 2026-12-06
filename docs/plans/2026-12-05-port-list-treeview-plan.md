@@ -26,6 +26,9 @@ Done:
   - Not checked on screen: the Safe-to-release click on a row with a vulnerability (no row clicked had one).
     Ctrl+A and Ctrl+Shift+P: checked from the code path only, not counted on screen.
 - Step 1d waits for the user's decision on the refresh target. The grouped-view and cleanup changes do not touch the refresh path.
+- Refresh target decision (user, 2026-12-05): KEEP the 0.3 s target. It is still NOT MET. Measured on port-list-scan-once
+  (633cb92): refresh 0.54 s = one scan 0.53 s + table refill 0.006 s. The scan alone is above 0.3 s, so the target needs a
+  decision about the scan itself before it can be met. Step 1d still waits for that.
 
 HANDOVER (2026-12-05, for a new session; reviewer asked for it):
 - Branch `port-list-treeview`. Last approved: 195a0df (fix) and 7ed4ac2 (docs). Nothing for 1c-2 is written yet.
