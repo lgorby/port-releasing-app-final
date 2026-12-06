@@ -1,11 +1,22 @@
 # Port list on a Treeview: plan (for review, no code yet)
 
 **Status (2026-12-05):** design approved by the user (commit de52ada, answers in its section 6: Up and Down only;
-keep the sideways scroll; More moves out of the table). The plan may now be used. **No code yet.** Next: step 1, the
-table fill, starting with `src/services/port_rows.py` (pure helpers and their unit tests), then the Treeview in
-`src/views/port_list.py`. The table fill replaces the flat-view grid; the selection, filter and release code still
-reads the old row widgets, so step 1 must also move those reads to the Treeview (or the app breaks mid-step). Each
-step gets one reviewer round before the next.
+keep the sideways scroll; More moves out of the table). The plan may now be used.
+
+Done:
+- 1a: pure row rules and tests, `src/services/port_rows.py` and `tests/test_port_rows.py` (commit 1a4335c, APPROVED).
+
+Split of the table fill (agreed with the reviewer; same goal and order as above, no new steps):
+- 1b: build and fill the Treeview for the flat view beside the grid, behind a module constant `USE_TREEVIEW = False`.
+  With the flag off, the app looks and behaves exactly as before (screenshot and test output). Timings are measured on
+  the Treeview only and labelled that way; they are not the app's speed.
+- 1c: switch the flat view to the Treeview (`USE_TREEVIEW = True`). Move selection, the side panel, the Release targets,
+  Ctrl+A, Ctrl+Shift+P and the scroll helper to the Treeview, through `_sync_selection()`. Before 1c, the change list
+  covers each of the 107 places that read the old row widgets. The window checks in this plan are the acceptance test.
+- 1d: the grouped view, then the theme, then removal of the old grid. **The `USE_TREEVIEW` flag is removed in 1d**, so
+  no code path depends on it after that step.
+
+Each step gets one reviewer round before the next.
 
 Size: **Complex**. Design doc first: `docs/specs/2026-12-05-port-list-treeview-design.md` (DRAFT, approved by the user
 before this plan is used). Branch: `port-list-treeview`, started from `port-insight` (df33801). Not merged anywhere
