@@ -115,16 +115,16 @@ class PortManagerApp:
         self.divider.grid(row=0, column=1, sticky="ns", padx=0, pady=0)
 
         # Create CLI panel
-        # The panel starts collapsed: only its arrow shows, and the divider beside it is hidden
+        # The panel starts open, so it is never hidden; its arrow still collapses it
         self.cli_panel = CLIPanel(
             self.main_container,
-            width=COLLAPSED_WIDTH,
+            width=self.cli_panel_width,
             on_copy=self._on_command_copy,
             on_clear=self._clear_history,
             on_collapse_change=self._on_cli_collapse_change,
+            collapsed=False,
         )
         self.cli_panel.grid(row=0, column=2, sticky="ns", padx=(0, 0), pady=0)
-        self.divider.grid_remove()
 
         # Initialize views (lazy loading)
         self.dashboard_view: Optional[DashboardView] = None
