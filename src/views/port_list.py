@@ -412,6 +412,12 @@ class PortListView(ctk.CTkFrame):
         self.list_frame.grid_columnconfigure(0, weight=1)
         # The list's own bar would scroll sideways with the table and go out of view, so hide it
         # and use the fixed bar on the right instead.
+        # PRIVATE API: list_frame._scrollbar and list_frame._parent_canvas are internal to
+        # customtkinter (tested with customtkinter 5.2.2). They are used only here and below.
+        # If a customtkinter upgrade renames them, this line raises AttributeError at start-up;
+        # then the list needs its own vertical scrollbar again, or a new way to connect it.
+        # The list's bar is re-shown only if its corner radius, border width or label text is
+        # changed (customtkinter _create_grid); this app never sets those on list_frame.
         self.list_frame._scrollbar.grid_remove()
         self.list_scrollbar = ctk.CTkScrollbar(
             self.table_area, orientation="vertical", command=self.list_frame._parent_canvas.yview
