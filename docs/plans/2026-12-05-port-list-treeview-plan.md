@@ -5,6 +5,24 @@ keep the sideways scroll; More moves out of the table). The plan may now be used
 
 Done:
 - 1a: pure row rules and tests, `src/services/port_rows.py` and `tests/test_port_rows.py` (commit 1a4335c, APPROVED).
+- 1b: Treeview beside the grid, flag off (16ea8af, APPROVED).
+- 1c-1: flat view on the Treeview behind the flag, flag still False (7a271a8, APPROVED); release removes only the
+  released ports (195a0df, APPROVED); order change and release rule recorded (7ed4ac2, APPROVED).
+
+HANDOVER (2026-12-05, for a new session; reviewer asked for it):
+- Branch `port-list-treeview`. Last approved: 195a0df (fix) and 7ed4ac2 (docs). Nothing for 1c-2 is written yet.
+- 1c-2 (next): set `USE_TREEVIEW = True`; move Ctrl+A, the right-click menu, select by process, Ctrl+Shift+P,
+  select_port (dashboard Resolve), `_filter_by_process`, `_select_ports`, force kill and copy selected to the table
+  through `_sync_selection()`. Named tests still to write: test_resolve_from_dashboard_selects_the_port,
+  test_dashboard_risk_card_filters_table, test_row_menu_filter_by_process_filters_table,
+  test_clicking_group_header_with_flag_on_selects_as_before. Window checks still to run at 1280 px: Ctrl and Shift
+  clicks, arrow keys, release cancel.
+- Rules: no merge; the grid keeps its old behaviour until 1d; the flag is removed in 1d; the grouped view stays on the
+  old grid until 1d.
+- Open items: text clipping without the "…" mark (Treeview); Owner text not re-cut on resize; the grid's sort until 1d.
+- User decisions so far: arrow keys Up and Down only; the Safe column keeps the sideways scroll; More moves out of the
+  table; favourites always first (both directions); plain star in the row's risk colour; Age sort longest running first.
+- Verify: `venv\Scripts\python -m pytest -q -p no:cacheprovider tests` (last run: 187 passed).
 
 Split of the table fill (agreed with the reviewer; same goal and order as above, no new steps):
 - 1b: build and fill the Treeview for the flat view beside the grid, behind a module constant `USE_TREEVIEW = False`.
