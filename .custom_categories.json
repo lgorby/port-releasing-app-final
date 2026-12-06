@@ -1,3 +1,124 @@
 {
-  "categories": []
+  "categories": [
+    {
+      "id": "development",
+      "name": "Development",
+      "color": "#4CAF50",
+      "description": "Development servers and tools",
+      "rules": [
+        {
+          "rule_type": "port",
+          "pattern": "3000"
+        },
+        {
+          "rule_type": "port",
+          "pattern": "3001"
+        },
+        {
+          "rule_type": "port",
+          "pattern": "4200"
+        },
+        {
+          "rule_type": "port",
+          "pattern": "5000"
+        },
+        {
+          "rule_type": "port",
+          "pattern": "5173"
+        },
+        {
+          "rule_type": "port",
+          "pattern": "8000"
+        },
+        {
+          "rule_type": "port",
+          "pattern": "8080"
+        },
+        {
+          "rule_type": "process",
+          "pattern": "node*"
+        },
+        {
+          "rule_type": "process",
+          "pattern": "python*"
+        }
+      ]
+    },
+    {
+      "id": "database",
+      "name": "Database",
+      "color": "#2196F3",
+      "description": "Database servers",
+      "rules": [
+        {
+          "rule_type": "port",
+          "pattern": "3306"
+        },
+        {
+          "rule_type": "port",
+          "pattern": "5432"
+        },
+        {
+          "rule_type": "port",
+          "pattern": "27017"
+        },
+        {
+          "rule_type": "port",
+          "pattern": "6379"
+        },
+        {
+          "rule_type": "port",
+          "pattern": "9200"
+        },
+        {
+          "rule_type": "process",
+          "pattern": "mysqld*"
+        },
+        {
+          "rule_type": "process",
+          "pattern": "postgres*"
+        },
+        {
+          "rule_type": "process",
+          "pattern": "mongod*"
+        },
+        {
+          "rule_type": "process",
+          "pattern": "redis*"
+        }
+      ]
+    },
+    {
+      "id": "web_server",
+      "name": "Web Server",
+      "color": "#FF9800",
+      "description": "Web servers and reverse proxies",
+      "rules": [
+        {
+          "rule_type": "port",
+          "pattern": "80"
+        },
+        {
+          "rule_type": "port",
+          "pattern": "443"
+        },
+        {
+          "rule_type": "port",
+          "pattern": "8443"
+        },
+        {
+          "rule_type": "process",
+          "pattern": "nginx*"
+        },
+        {
+          "rule_type": "process",
+          "pattern": "apache*"
+        },
+        {
+          "rule_type": "process",
+          "pattern": "httpd*"
+        }
+      ]
+    }
+  ]
 }
