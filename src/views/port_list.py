@@ -390,10 +390,15 @@ class PortListView(ctk.CTkFrame):
         )
         self.reset_more_filters_btn.grid(row=0, column=10, padx=5, pady=5, sticky="e")
 
-        # Table area: one horizontal scroll for the header row and the list, so wide columns scroll
-        # inside the left pane instead of running into the side panel. The list scrolls up and down.
-        self.table_host = ctk.CTkScrollableFrame(self, orientation="horizontal")
-        self.table_host.grid(row=2, column=0, sticky="nsew", padx=10, pady=5)  # row 2 is beside the side panel
+        # Table area (row 2, beside the side panel). Left: one horizontal scroll for the header row and the
+        # list, so wide columns scroll inside the pane. Right: one vertical scrollbar that stays in place.
+        self.table_area = ctk.CTkFrame(self, fg_color="transparent")
+        self.table_area.grid(row=2, column=0, sticky="nsew", padx=10, pady=5)
+        self.table_area.grid_rowconfigure(0, weight=1)
+        self.table_area.grid_columnconfigure(0, weight=1)
+
+        self.table_host = ctk.CTkScrollableFrame(self.table_area, orientation="horizontal")
+        self.table_host.grid(row=0, column=0, sticky="nsew")
         self.table_host.grid_rowconfigure(1, weight=1)
 
         # Table headers (row 0 of the table area)
@@ -405,6 +410,14 @@ class PortListView(ctk.CTkFrame):
         self.list_frame = ctk.CTkScrollableFrame(self.table_host)
         self.list_frame.grid(row=1, column=0, sticky="nsew")
         self.list_frame.grid_columnconfigure(0, weight=1)
+        # The list's own bar would scroll sideways with the table and go out of view, so hide it
+        # and use the fixed bar on the right instead.
+        self.list_frame._scrollbar.grid_remove()
+        self.list_scrollbar = ctk.CTkScrollbar(
+            self.table_area, orientation="vertical", command=self.list_frame._parent_canvas.yview
+        )
+        self.list_scrollbar.grid(row=0, column=1, sticky="ns")
+        self.list_frame._parent_canvas.configure(yscrollcommand=self.list_scrollbar.set)
 
         # Empty state label
         self.empty_label = ctk.CTkLabel(
