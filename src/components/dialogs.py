@@ -1746,6 +1746,9 @@ class ProcessDetailsDialog(ctk.CTkToplevel):
 class CategoryManagementDialog(ctk.CTkToplevel):
     """Dialog for managing custom port categories."""
 
+    # Text colour for switched-off buttons, so their labels stay readable
+    DISABLED_BUTTON_TEXT = "#B0B0B0"
+
     # Predefined colors for color picker
     PRESET_COLORS = [
         "#F44336",  # Red
@@ -1959,6 +1962,7 @@ class CategoryManagementDialog(ctk.CTkToplevel):
             width=80,
             height=24,
             font=ctk.CTkFont(size=11),
+            text_color_disabled=self.DISABLED_BUTTON_TEXT,
             state="disabled",
         )
         self.add_rule_btn.grid(row=0, column=1, sticky="e")
@@ -1979,6 +1983,7 @@ class CategoryManagementDialog(ctk.CTkToplevel):
             width=120,
             fg_color="#4CAF50",
             hover_color="#388E3C",
+            text_color_disabled=self.DISABLED_BUTTON_TEXT,
             state="disabled",
         )
         self.save_btn.grid(row=0, column=0, padx=5)
@@ -1990,6 +1995,7 @@ class CategoryManagementDialog(ctk.CTkToplevel):
             width=120,
             fg_color="#F44336",
             hover_color="#D32F2F",
+            text_color_disabled=self.DISABLED_BUTTON_TEXT,
             state="disabled",
         )
         self.delete_btn.grid(row=0, column=1, padx=5)

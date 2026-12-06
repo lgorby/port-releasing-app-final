@@ -11,8 +11,8 @@ from ..services.port_rows import TAG_CAUTION, TAG_CRITICAL, TAG_GROUP, TAG_SAFE
 
 # Text colour of a risk, per mode
 RISK_TEXT_COLORS: Dict[str, Dict[str, str]] = {
-    "light": {TAG_SAFE: "#4CAF50", TAG_CAUTION: "#FF9800", TAG_CRITICAL: "#F44336"},
-    "dark": {TAG_SAFE: "#81C784", TAG_CAUTION: "#FFB74D", TAG_CRITICAL: "#E57373"},
+    "light": {TAG_SAFE: "#1B5E20", TAG_CAUTION: "#FF9800", TAG_CRITICAL: "#F44336"},
+    "dark": {TAG_SAFE: "#4CAF50", TAG_CAUTION: "#FFB74D", TAG_CRITICAL: "#E57373"},
 }
 
 # Background of a program's header row in the grouped view, per mode (as today's group frame)
