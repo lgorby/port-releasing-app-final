@@ -1,4 +1,4 @@
-"""Tests for the flat port list on the Treeview (step 1c, USE_TREEVIEW on).
+"""Tests for the flat port list on the Treeview (step 1c).
 
 Builds the real list view with a fake scanner and a hidden window (no real scan, nothing shown on screen).
 """
@@ -34,8 +34,6 @@ class FakeScanner:
 @pytest.fixture(scope="module")
 def view(tk_root):
     """A flat list view with the Treeview switched on, in the shared hidden window."""
-    original = port_list.USE_TREEVIEW
-    port_list.USE_TREEVIEW = True
     scanner = FakeScanner(_ports())
     list_view = port_list.PortListView(
         tk_root,
@@ -46,7 +44,6 @@ def view(tk_root):
     tk_root.update()
     yield list_view
     list_view.destroy()
-    port_list.USE_TREEVIEW = original
 
 
 @pytest.fixture(autouse=True)
@@ -285,8 +282,6 @@ def test_refresh_builds_the_interface_list_without_a_second_scan(tk_root):
     ports = _ports()
     ports[0]["ip"] = "192.168.1.5"
     scanner = CountingScanner(ports)
-    original = port_list.USE_TREEVIEW
-    port_list.USE_TREEVIEW = True
     list_view = port_list.PortListView(tk_root, port_scanner=scanner, classifier=PortClassifier())
     try:
         list_view.refresh()
@@ -294,4 +289,3 @@ def test_refresh_builds_the_interface_list_without_a_second_scan(tk_root):
         assert "192.168.1.5" in list_view.interface_menu.cget("values")
     finally:
         list_view.destroy()
-        port_list.USE_TREEVIEW = original

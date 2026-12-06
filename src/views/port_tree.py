@@ -2,7 +2,7 @@
 Port Tree - The port table as one native Tkinter table (ttk.Treeview). Shows rows; no scanning, no release.
 
 Step 1b of the Treeview plan: this module is built beside the old grid and is not yet used by the app
-(see USE_TREEVIEW in port_list.py). Sorting uses the rules in services/port_rows.py.
+(the flat view in port_list.py). Sorting uses the rules in services/port_rows.py.
 """
 
 import tkinter as tk

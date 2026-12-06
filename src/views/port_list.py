@@ -31,10 +31,6 @@ from ..services.release_wording import (
     release_many_button_text,
 )
 
-# The flat view is a native table (port_tree.py). The grouped view still uses the old grid until step 1d.
-# Step 1c switched this on; step 1d removes this flag.
-USE_TREEVIEW = True
-
 # Fill of the Release button when no port is selected (light, dark)
 ACTION_DISABLED_COLOR = ("gray70", "gray30")
 ACTION_DISABLED_TEXT = ("gray35", "gray65")  # label of the same buttons, readable on that fill
@@ -108,7 +104,7 @@ class PortListView(ctk.CTkFrame):
         self.filtered_ports: List[Dict[str, Any]] = []
         self.selected_row_frame: Optional[ctk.CTkFrame] = None
         self.row_frames: Dict[int, ctk.CTkFrame] = {}  # Map port index to frame
-        self.port_tree: Optional[PortTree] = None  # The Treeview table (USE_TREEVIEW); made in _setup_ui
+        self.port_tree: Optional[PortTree] = None  # The Treeview table (flat view); made in _setup_ui
 
         # Multi-selection support
         self.selected_indices: set = set()  # Set of selected row indices
@@ -413,16 +409,15 @@ class PortListView(ctk.CTkFrame):
         self.list_frame.grid(row=2, column=0, sticky="nsew", padx=10, pady=5)
         self.list_frame.grid_columnconfigure(0, weight=1)
 
-        # Treeview table (step 1c): same place as the list; shown only for the flat view when USE_TREEVIEW is on
-        if USE_TREEVIEW:
-            self.port_tree = PortTree(self, mode=ctk.get_appearance_mode().lower())
-            self.port_tree.grid(row=2, column=0, sticky="nsew", padx=10, pady=5)
-            self.port_tree.grid_remove()
-            # Re-colour the table when the user toggles light and dark (CustomTkinter calls this back)
-            ctk.AppearanceModeTracker.add(self._on_appearance_change, self)
-            self.port_tree.tree.bind("<<TreeviewSelect>>", self._on_tree_select)
-            self.port_tree.tree.bind("<Button-1>", self._on_tree_click)
-            self.port_tree.tree.bind("<Button-3>", self._on_tree_right_click)
+        # Treeview table: same place as the list; shown only for the flat view
+        self.port_tree = PortTree(self, mode=ctk.get_appearance_mode().lower())
+        self.port_tree.grid(row=2, column=0, sticky="nsew", padx=10, pady=5)
+        self.port_tree.grid_remove()
+        # Re-colour the table when the user toggles light and dark (CustomTkinter calls this back)
+        ctk.AppearanceModeTracker.add(self._on_appearance_change, self)
+        self.port_tree.tree.bind("<<TreeviewSelect>>", self._on_tree_select)
+        self.port_tree.tree.bind("<Button-1>", self._on_tree_click)
+        self.port_tree.tree.bind("<Button-3>", self._on_tree_right_click)
 
         # Empty state label
         self.empty_label = ctk.CTkLabel(
@@ -1858,7 +1853,7 @@ class PortListView(ctk.CTkFrame):
                 self.row_frames[idx].configure(fg_color="transparent")
         self.selected_indices = set()
 
-    # --- Treeview table (flat view, USE_TREEVIEW) -----------------------------
+    # --- Treeview table (flat view) -------------------------------------------
 
     @staticmethod
     def _port_key(port: Dict[str, Any]) -> tuple:
@@ -1866,7 +1861,7 @@ class PortListView(ctk.CTkFrame):
         return (port.get("port"), port.get("pid"), port.get("protocol"))
 
     def _show_tree(self, show: bool):
-        """Show the Treeview (flat view) or the old list and headers (grouped view, no ports, or flag off)."""
+        """Show the Treeview (flat view) or the old list and headers (grouped view, or no ports)."""
         if self.port_tree is None:
             return
         if show:
