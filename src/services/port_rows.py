@@ -222,3 +222,44 @@ def count_text(total: int, selected: int) -> str:
     if selected == 0:
         return f"{total} {noun}"
     return f"{total} {noun} ({selected} selected)"
+
+
+GROUP_RISK_LABELS = (("critical", "critical"), ("caution", "caution"), ("safe", "safe"))
+
+
+def group_cell_texts(
+    process_name: str,
+    port_count: int,
+    pid_count: int,
+    service_names: List[str],
+    owner_label: Optional[str],
+    total_connections: int,
+    risk_counts: Dict[str, int],
+) -> Dict[str, str]:
+    """The cell texts of a program's parent row in the grouped view.
+
+    Copied from the old group header: "name (N ports)", then up to three service names (then "+N more"),
+    then "| N instances" when the program runs as several processes. The owner goes in its own column,
+    and only when it is not a Windows service (the services are already in the name).
+    """
+    name = f"{process_name} ({port_count} port{'s' if port_count != 1 else ''})"
+    if service_names:
+        if len(service_names) <= 3:
+            name += f" - {', '.join(service_names)}"
+        else:
+            shown = ", ".join(service_names[:3])
+            name += f" - {shown}, +{len(service_names) - 3} more"
+    if pid_count > 1:
+        name += f" | {pid_count} instances"
+    parts = [f"{risk_counts.get(level, 0)} {label}" for level, label in GROUP_RISK_LABELS if risk_counts.get(level, 0)]
+    return {
+        "star": "",
+        "port": "",
+        "protocol": "",
+        "process": name,
+        "owner": owner_label or "",
+        "pid": "",
+        "age": "",
+        "connections": f"{total_connections} conn",
+        "status": ", ".join(parts),
+    }

@@ -1,8 +1,9 @@
 """
 Port Tree - The port table as one native Tkinter table (ttk.Treeview). Shows rows; no scanning, no release.
 
-Step 1b of the Treeview plan: this module is built beside the old grid and is not yet used by the app
-(the flat view in port_list.py). Sorting uses the rules in services/port_rows.py.
+Two shapes: the flat view (one row per port) and the grouped view (one parent row per program, with its
+ports underneath). Sorting uses the rules in services/port_rows.py. Program rows have item ids "g:<program>";
+port rows have item ids that are their position in the table's row list.
 """
 
 import tkinter as tk
@@ -44,6 +45,7 @@ COLUMN_KEYS = tuple(key for key, _, _ in COLUMNS)
 
 CELL_PADDING = 12  # pixels kept free in each cell, so the text does not touch the divider
 FIT_CACHE_LIMIT = 20000  # cut texts kept in memory; cleared when this many are stored
+GROUP_PREFIX = "g:"  # item id prefix of a program row
 
 _ARROWS = {True: " ▲", False: " ▼"}
 
@@ -73,7 +75,10 @@ class PortTree(ttk.Frame):
         self._widths = self._current_widths()
         self._font = tkfont.nametofont("TkDefaultFont")
         self._fit_cache: dict = {}
-        self._rows: List[TreeRow] = []
+        self._rows: List[TreeRow] = []  # every port row, in the order shown; a port row's item id is its index here
+        self._sections: List[Tuple[Optional[str], Dict[str, str], str, List[TreeRow]]] = []  # grouped view only
+        self._group_values: Dict[str, Dict[str, str]] = {}  # item id of a program row -> its cell texts
+        self._expanded: set = set()  # grouped view: the programs shown open
         self._favorites = frozenset()
         self._sort_key: Optional[str] = None
         self._ascending = True
@@ -87,9 +92,19 @@ class PortTree(ttk.Frame):
     # --- filling and sorting -------------------------------------------------
 
     def fill(self, rows: Sequence[TreeRow], favorites: Sequence[int] = ()) -> None:
-        """Replace all rows, keep the current sort, and show them."""
-        self._rows = list(rows)
+        """Flat view: replace all rows, keep the current sort, and show them."""
+        self._sections = [(None, {}, "safe", list(rows))]
+        self._expanded = set()
         self._favorites = frozenset(favorites)
+        self._sort_rows()
+        self._show()
+
+    def fill_grouped(self, groups, favorites: Sequence[int] = (), expanded: Sequence[str] = ()) -> None:
+        """Grouped view. groups: (program, parent cell texts, aggregate risk, its port rows), in the order shown.
+        expanded: the programs whose ports are shown underneath; the rest stay closed."""
+        self._sections = [(program, texts, aggregate, list(rows)) for program, texts, aggregate, rows in groups]
+        self._favorites = frozenset(favorites)
+        self._expanded = set(expanded)
         self._sort_rows()
         self._show()
 
@@ -104,21 +119,34 @@ class PortTree(ttk.Frame):
         self._show()
 
     def _sort_rows(self) -> None:
+        """Sort the rows inside each program (or the whole flat list). Program order is not changed here."""
         data_column = SORT_COLUMN.get(self._sort_key) if self._sort_key else None
         ascending = self._ascending if self._sort_key else True
-        self._rows = sort_rows(self._rows, data_column, self._favorites, ascending)
+        self._sections = [(program, texts, aggregate, sort_rows(rows, data_column, self._favorites, ascending))
+                          for program, texts, aggregate, rows in self._sections]
 
     def _show(self) -> None:
         tree = self.tree
         tree.delete(*tree.get_children())
+        self._rows = []
+        self._group_values = {}
         for key, heading, _ in COLUMNS:
             arrow = _ARROWS[self._ascending] if key == self._sort_key else ""
             tree.heading(key, text=heading + arrow)
         keys = [key for key, _, _ in COLUMNS]
-        for index, row in enumerate(self._rows):
-            tree.insert("", "end", iid=str(index),
-                        values=[self._cell_text(key, row.values[key]) for key in keys],
-                        tags=(risk_tag(row.risk),))
+        for program, texts, aggregate, rows in self._sections:
+            parent = ""
+            if program is not None:
+                parent = GROUP_PREFIX + program
+                self._group_values[parent] = texts
+                tree.insert("", "end", iid=parent, values=[self._cell_text(key, texts[key]) for key in keys],
+                            tags=(risk_tag(aggregate),), open=program in self._expanded)
+            for row in rows:
+                index = len(self._rows)
+                self._rows.append(row)
+                tree.insert(parent, "end", iid=str(index),
+                            values=[self._cell_text(key, row.values[key]) for key in keys],
+                            tags=(risk_tag(row.risk),))
 
     def _cell_text(self, key: str, text: str) -> str:
         """The text as it fits its column now: cut with "…" when the column is too narrow for it.
@@ -144,10 +172,28 @@ class PortTree(ttk.Frame):
         """Cut or restore every cell text for the current column widths, without refilling (selection kept)."""
         keys = [key for key, _, _ in COLUMNS]
         for iid in self.tree.get_children():
-            row = self._rows[int(iid)]
-            self.tree.item(iid, values=[self._cell_text(key, row.values[key]) for key in keys])
+            if self.is_group(iid):
+                texts = self._group_values[iid]
+                self.tree.item(iid, values=[self._cell_text(key, texts[key]) for key in keys])
+                for child in self.tree.get_children(iid):
+                    self._refit_port(child, keys)
+            else:
+                self._refit_port(iid, keys)
+
+    def _refit_port(self, iid: str, keys: List[str]) -> None:
+        row = self._rows[int(iid)]
+        self.tree.item(iid, values=[self._cell_text(key, row.values[key]) for key in keys])
 
     # --- reading -------------------------------------------------------------
+
+    @staticmethod
+    def is_group(iid: str) -> bool:
+        """True for a program row (its item id starts with GROUP_PREFIX)."""
+        return str(iid).startswith(GROUP_PREFIX)
+
+    @staticmethod
+    def group_name(iid: str) -> str:
+        return str(iid)[len(GROUP_PREFIX):]
 
     def row_count(self) -> int:
         return len(self._rows)
@@ -157,24 +203,32 @@ class PortTree(ttk.Frame):
         return [row.port for row in self._rows]
 
     def selected_ports(self) -> List[dict]:
-        """The port dicts of the selected rows, in the order shown."""
-        return [self._rows[int(iid)].port for iid in self.tree.selection()]
+        """The port dicts of the selected port rows, in the order shown (program rows never count)."""
+        return [self._rows[int(iid)].port for iid in self.tree.selection() if not self.is_group(iid)]
 
     def select_where(self, predicate, add: bool = False) -> int:
-        """Select the rows whose port matches predicate. Replaces the selection, or adds to it when add is True.
+        """Select the port rows whose port matches predicate. Replaces the selection, or adds to it when add is True.
         Returns how many rows matched."""
         matched = [str(index) for index, row in enumerate(self._rows) if predicate(row.port)]
-        items = list(dict.fromkeys(list(self.tree.selection()) + matched)) if add else matched
+        current = [iid for iid in self.tree.selection() if not self.is_group(iid)]
+        items = list(dict.fromkeys(current + matched)) if add else matched
         self.tree.selection_set(items)
         return len(matched)
 
     def deselect_where(self, predicate) -> None:
-        """Remove the rows whose port matches predicate from the selection; the others stay selected."""
-        keep = [iid for iid in self.tree.selection() if not predicate(self._rows[int(iid)].port)]
+        """Remove the port rows whose port matches predicate from the selection; the others stay selected."""
+        keep = [iid for iid in self.tree.selection()
+                if not self.is_group(iid) and not predicate(self._rows[int(iid)].port)]
         self.tree.selection_set(keep)
 
     def clear_selection(self) -> None:
         self.tree.selection_set([])
+
+    def drop_program_rows_from_selection(self) -> None:
+        """Program rows are not selectable: keep only the port rows in the selection."""
+        selected = self.tree.selection()
+        if any(self.is_group(iid) for iid in selected):
+            self.tree.selection_set([iid for iid in selected if not self.is_group(iid)])
 
     def show_selection(self) -> None:
         """After a programmatic selection: focus the first selected row and scroll so it is visible."""
@@ -191,14 +245,28 @@ class PortTree(ttk.Frame):
             self.tree.see(focus)
 
     def cell_at(self, x: int, y: int) -> Optional[Tuple[dict, str]]:
-        """The port and column key of the table cell at (x, y); None on a heading or in empty space."""
+        """The port and column key of the table cell at (x, y); None on a heading, a program row or empty space."""
         if self.tree.identify_region(x, y) != "cell":
             return None
         iid = self.tree.identify_row(y)
         column = self.tree.identify_column(x)  # "#1", "#2", ... in display order
-        if not iid or not column:
+        if not iid or not column or self.is_group(iid):
             return None
         return self._rows[int(iid)].port, COLUMN_KEYS[int(column[1:]) - 1]
+
+    def program_at(self, x: int, y: int) -> Optional[str]:
+        """The program name of the program row at (x, y), or None."""
+        if self.tree.identify_region(x, y) not in ("cell", "tree"):
+            return None
+        iid = self.tree.identify_row(y)
+        return self.group_name(iid) if iid and self.is_group(iid) else None
+
+    def group_ports(self, program: str) -> List[dict]:
+        """The port dicts under one program row, in the order shown."""
+        for name, _, _, rows in self._sections:
+            if name == program:
+                return [row.port for row in rows]
+        return []
 
     def set_column_width(self, key: str, width: int) -> None:
         self.tree.column(key, width=width)

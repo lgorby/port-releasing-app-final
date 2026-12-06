@@ -305,8 +305,6 @@ class PortManagerApp:
         self.root.bind("<Control-D>", self._on_delete_release)
 
         # Arrow keys - Navigate between rows (when in port list)
-        self.root.bind("<Up>", self._on_arrow_up)
-        self.root.bind("<Down>", self._on_arrow_down)
 
         # Enter - Activate/open details for selected row
         self.root.bind("<Return>", self._on_enter_activate)
@@ -357,70 +355,6 @@ class PortManagerApp:
             if self.port_list_view.selected_port:
                 self.port_list_view._on_release_click()
         return "break"
-
-    def _on_arrow_up(self, event=None):
-        """Handle Up arrow key to navigate to previous row."""
-        if self.current_view == "port_list" and self.port_list_view:
-            self._navigate_port_list_row(-1)
-        return "break"
-
-    def _on_arrow_down(self, event=None):
-        """Handle Down arrow key to navigate to next row."""
-        if self.current_view == "port_list" and self.port_list_view:
-            self._navigate_port_list_row(1)
-        return "break"
-
-    def _navigate_port_list_row(self, direction: int):
-        """Navigate to adjacent row in port list.
-
-        Args:
-            direction: -1 for up, 1 for down
-        """
-        plv = self.port_list_view
-        if not plv or not plv.filtered_ports:
-            return
-        if plv._tree_is_shown():
-            return  # the Treeview table moves its own selection with Up and Down
-
-        # Determine current index
-        current_idx = plv.last_selected_index if plv.last_selected_index is not None else -1
-
-        # Calculate new index
-        new_idx = current_idx + direction
-
-        # Clamp to valid range
-        if new_idx < 0:
-            new_idx = 0
-        elif new_idx >= len(plv.filtered_ports):
-            new_idx = len(plv.filtered_ports) - 1
-
-        # Select the new row (simulating a click without modifiers)
-        if new_idx in plv.row_frames:
-            port = plv.filtered_ports[new_idx]
-            row_frame = plv.row_frames[new_idx]
-
-            # Clear previous selection
-            plv._clear_selection_highlighting()
-            plv.selected_indices = {new_idx}
-            plv.last_selected_index = new_idx
-            row_frame.configure(fg_color="#2196F3")
-
-            # Update state
-            plv._update_selected_ports_list()
-            plv._update_selection_count()
-            plv.selected_port = port
-            plv.selected_row_frame = row_frame
-            plv.release_btn.configure(state="normal")
-            plv.more_btn.configure(state="normal")
-
-            # Send command to CLI panel
-            if plv.on_command:
-                from .utils.platform import get_kill_command
-                cmd = get_kill_command(port.get("pid", 0))
-                plv.on_command(cmd)
-
-            # Keep the selected row on screen while moving with the arrow keys
-            plv.scroll_row_into_view(row_frame)
 
     def _on_enter_activate(self, event=None):
         """Handle Enter key to activate/show details for selected row."""

@@ -74,7 +74,6 @@ def _select_port(view, number):
 
 def test_flat_view_shows_the_tree_with_one_row_per_port(view):
     assert shown(view.port_tree)
-    assert not shown(view.list_frame)
     assert view.port_tree.row_count() == 3
 
 
@@ -132,14 +131,17 @@ def test_side_panel_after_release_shows_remaining_port_or_nothing(view):
     assert view.release_btn.cget("state") == "disabled"
 
 
-def test_grouped_view_with_flag_on_still_uses_the_old_grid(view):
+def test_grouped_view_shows_one_row_per_program_in_the_table(view):
     view._on_view_mode_change("Grouped")
     view.update()
-    assert not shown(view.port_tree)
-    assert shown(view.list_frame)
+    assert shown(view.port_tree)
+    programs = [iid for iid in view.port_tree.tree.get_children() if view.port_tree.is_group(iid)]
+    assert len(programs) == len({p["process"] for p in view.filtered_ports})
+    assert view.port_tree.selected_ports() == []  # program rows are never selected
     view._on_view_mode_change("Flat")
     view.update()
     assert shown(view.port_tree)
+    assert view.port_tree.row_count() == 3
 
 
 def _numbers(view):

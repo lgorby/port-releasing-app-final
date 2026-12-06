@@ -5,10 +5,10 @@ Port List View - Displays detailed list of all active ports.
 import time
 
 import customtkinter as ctk
-from typing import TYPE_CHECKING, Callable, Optional, List, Dict, Any
+from typing import TYPE_CHECKING, Callable, Optional, List, Dict, Any, Tuple
 
 from ..components.themed_menu import make_menu
-from ..services.port_rows import build_row, count_text
+from ..services.port_rows import build_row, count_text, group_cell_texts
 from ..services.port_scanner import interfaces_from_ports
 from ..services.owner_resolver import (
     OWNER_FILTERS,
@@ -34,6 +34,7 @@ from ..services.release_wording import (
 # Fill of the Release button when no port is selected (light, dark)
 ACTION_DISABLED_COLOR = ("gray70", "gray30")
 ACTION_DISABLED_TEXT = ("gray35", "gray65")  # label of the same buttons, readable on that fill
+PROGRAM_DOUBLE_CLICK_S = 0.5  # a second click on a program row within this time selects all its ports (Windows default)
 
 if TYPE_CHECKING:
     from ..services.port_scanner import PortScanner
@@ -45,37 +46,6 @@ if TYPE_CHECKING:
 
 class PortListView(ctk.CTkFrame):
     """Port list view showing all active ports with search and filter."""
-
-    # Column configuration for consistent alignment (with star column for favorites)
-    COLUMN_CONFIG = {
-        "headers": ["", "Port", "Type", "Process", "Owner", "PID", "Age", "Connections", "Safe to release?"],
-        "weights": [0, 1, 1, 3, 3, 1, 1, 1, 1],  # Process and Owner columns get more weight for long names
-        # Sum is 575 px: at 1280 px the table has about 650 px beside the side panel, and the cells add about 80 px of
-        # padding, so a larger sum cuts off "Safe to release?".
-        "minwidths": [30, 50, 45, 90, 80, 45, 45, 75, 115],  # First column for star icon
-    }
-
-    # One-line hover help for the column headers (keys are the header names above)
-    HEADER_HELP = {
-        "Port": "The number the program uses to talk over the network.",
-        "Type": "TCP or UDP: the kind of connection. You can usually ignore this.",
-        "Process": "The program using this port.",
-        "Owner": "What really holds the port: an app, a Windows service, or device software.",
-        "PID": "Windows' number for this running program. Task Manager shows it too.",
-        "Age": "How long the program has been running.",
-        "Connections": "How many open connections this program has on the port.",
-        "Safe to release?": "Safe, Caution or Critical. The reason is in the side panel.",
-    }
-
-    # Rough width of one character in pixels, used to shorten long text so it fits its column
-    PIXELS_PER_CHAR = 7
-
-    # Column config for grouped view (without Process column as it's in the group header)
-    GROUPED_COLUMN_CONFIG = {
-        "headers": ["", "", "Port", "Type", "PID", "Age", "Connections", "Safe to release?"],
-        "weights": [0, 0, 1, 1, 1, 1, 1, 1],  # First two columns for star and expand indicator
-        "minwidths": [30, 30, 70, 80, 70, 70, 100, 130],
-    }
 
     def __init__(
         self,
@@ -102,27 +72,19 @@ class PortListView(ctk.CTkFrame):
 
         self.ports: List[Dict[str, Any]] = []
         self.filtered_ports: List[Dict[str, Any]] = []
-        self.selected_row_frame: Optional[ctk.CTkFrame] = None
-        self.row_frames: Dict[int, ctk.CTkFrame] = {}  # Map port index to frame
         self.port_tree: Optional[PortTree] = None  # The Treeview table (flat view); made in _setup_ui
 
         # Multi-selection support
         self.selected_indices: set = set()  # Set of selected row indices
         # Must come after selected_indices: the panel update reads it
         self.selected_port = None  # Property: refreshes the side panel
-        self.last_selected_index: Optional[int] = None  # For shift-click range selection
         self.selected_ports_list: List[Dict[str, Any]] = []  # List of selected port dicts
-
-        # Sorting state
-        self.sort_column: Optional[str] = None  # Current sort column
-        self.sort_ascending: bool = True  # Sort direction
-        self.header_labels: Dict[str, ctk.CTkLabel] = {}  # Map column name to label
 
         # Grouped view state
         self.is_grouped_view: bool = False  # Toggle between flat and grouped view
         self.process_groups: Dict[str, Dict[str, Any]] = {}  # Process name -> group data
         self.expanded_groups: set = set()  # Set of expanded process names
-        self.group_frames: Dict[str, ctk.CTkFrame] = {}  # Process name -> group header frame
+        self._last_program_click: Optional[Tuple[str, float]] = None  # (program, time) of the last program row click
 
         # Resizable search bar state
         self.search_bar_width: int = 200  # Current width of search bar
@@ -131,12 +93,6 @@ class PortListView(ctk.CTkFrame):
         self.is_resizing: bool = False  # Whether user is dragging the resize handle
         self.resize_start_x: int = 0  # X coordinate when drag starts
 
-        # Resizable column state (matching dashboard pattern)
-        self.column_widths: Dict[int, int] = {}  # Col index -> width, will be initialized from minwidths
-        self.min_column_width: int = 40  # Minimum width for any column
-        self.resize_active: bool = False  # Whether user is dragging a column resize handle
-        self.resize_column: Optional[int] = None  # Index of column being resized
-        self.resize_start_x: int = 0  # X coordinate when column resize drag starts
 
         self._setup_ui()
         self.refresh()
@@ -399,32 +355,23 @@ class PortListView(ctk.CTkFrame):
         )
         self.reset_more_filters_btn.grid(row=0, column=10, padx=5, pady=5, sticky="e")
 
-        # Table headers
-        self.headers_frame = ctk.CTkFrame(self)
-        self.headers_frame.grid(row=1, column=0, columnspan=2, sticky="ew", padx=10)
-        self._create_headers()
-
-        # Scrollable port list
-        self.list_frame = ctk.CTkScrollableFrame(self)
-        self.list_frame.grid(row=2, column=0, sticky="nsew", padx=10, pady=5)
-        self.list_frame.grid_columnconfigure(0, weight=1)
-
-        # Treeview table: same place as the list; shown only for the flat view
+        # The port table (flat and grouped view): one native table, with its own column headers
         self.port_tree = PortTree(self, mode=ctk.get_appearance_mode().lower())
         self.port_tree.grid(row=2, column=0, sticky="nsew", padx=10, pady=5)
-        self.port_tree.grid_remove()
         # Re-colour the table when the user toggles light and dark (CustomTkinter calls this back)
         ctk.AppearanceModeTracker.add(self._on_appearance_change, self)
         self.port_tree.tree.bind("<<TreeviewSelect>>", self._on_tree_select)
         self.port_tree.tree.bind("<Button-1>", self._on_tree_click)
         self.port_tree.tree.bind("<Button-3>", self._on_tree_right_click)
 
-        # Empty state label
+        # Empty state label: shown in the table's place when there are no ports
         self.empty_label = ctk.CTkLabel(
-            self.list_frame,
+            self,
             text="No ports found",
             font=ctk.CTkFont(size=14),
         )
+        self.empty_label.grid(row=2, column=0, pady=20)
+        self.empty_label.grid_remove()
 
         # Loading indicator (hidden by default)
         self.loading_label = ctk.CTkLabel(
@@ -441,7 +388,7 @@ class PortListView(ctk.CTkFrame):
         # Side panel: who holds the selected port, and the actions
         self._build_detail_panel()
 
-        # Bind Ctrl+A to select all rows - bind to the list_frame and main widget
+        # Bind Ctrl+A to select all rows
         # Use winfo_toplevel to get the root window's tk widget for binding
         self.winfo_toplevel().bind("<Control-a>", self._on_select_all)
         self.winfo_toplevel().bind("<Control-A>", self._on_select_all)
@@ -587,216 +534,6 @@ class PortListView(ctk.CTkFrame):
 
         self.detail_title.configure(text=port.get("process") or "Unknown program")
         self.detail_body.configure(text="\n".join(lines))
-
-    def _create_headers(self):
-        """Create table column headers with click sorting and resizable columns using DRY pattern."""
-        # Clear existing headers
-        for widget in self.headers_frame.winfo_children():
-            widget.destroy()
-        self.header_labels = {}
-
-        # Use appropriate config based on view mode
-        if self.is_grouped_view:
-            # In grouped view, show a simpler header (groups have their own headers)
-            config = self.GROUPED_COLUMN_CONFIG
-            headers = config["headers"]
-            weights = config["weights"]
-            minwidths = config["minwidths"]
-        else:
-            config = self.COLUMN_CONFIG
-            headers = config["headers"]
-            weights = config["weights"]
-            minwidths = config["minwidths"]
-
-        # Initialize column widths if not already done
-        if not self.column_widths:
-            self.column_widths = {i: width for i, width in enumerate(minwidths)}
-
-        # Map header names to port dict keys
-        self.header_to_key = {
-            "Port": "port",
-            "Type": "protocol",
-            "Process": "process",
-            "Owner": "_owner",  # Special key for sorting by owner text
-            "PID": "pid",
-            "Age": "process_create_time",  # Sort by process start time
-            "Connections": "connection_count",  # Sort by connection count
-            "Safe to release?": "_risk",  # Special key for sorting by risk level
-        }
-
-        for i, (header, weight, minwidth) in enumerate(zip(headers, weights, minwidths)):
-            # Get the dynamic width for this column
-            col_width = self.column_widths.get(i, minwidth)
-
-            self.headers_frame.grid_columnconfigure(i, weight=0, minsize=col_width)
-
-            # Skip empty headers (used for indent column in grouped view)
-            if not header:
-                label = ctk.CTkLabel(
-                    self.headers_frame,
-                    text="",
-                    width=col_width,
-                )
-                label.grid(row=0, column=i, padx=5, pady=5, sticky="ew")
-            else:
-                # Normal header with text
-                label = ctk.CTkLabel(
-                    self.headers_frame,
-                    text=header,
-                    font=ctk.CTkFont(weight="bold"),
-                    cursor="hand2",
-                    width=col_width,
-                    anchor="w",
-                )
-                label.grid(row=0, column=i, padx=5, pady=5, sticky="ew")
-
-                # Store reference to label for updating sort indicator
-                self.header_labels[header] = label
-                if header in self.HEADER_HELP:
-                    from ..components.dialogs import Tooltip
-                    Tooltip(label, self.HEADER_HELP[header])
-
-                # Bind click event for sorting
-                label.bind("<Button-1>", lambda e, col=header: self._on_header_click(col))
-
-            # Add resize handle on right edge (except after last column) - using DRY pattern from dashboard
-            if i < len(headers) - 1:
-                resize_handle = ctk.CTkFrame(
-                    self.headers_frame,
-                    width=3,
-                    height=20,
-                    fg_color="#666666",
-                    corner_radius=0,
-                )
-                resize_handle.grid(row=0, column=i, sticky="e", padx=0, pady=0)
-                resize_handle.grid_propagate(False)
-
-                # Bind mouse events for column resizing (same pattern as dashboard)
-                resize_handle.bind("<Enter>", lambda e, c=i: self._on_resize_enter(e, c))
-                resize_handle.bind("<Leave>", lambda e, c=i: self._on_resize_leave(e, c))
-                resize_handle.bind("<Button-1>", lambda e, c=i: self._on_divider_press(e, c))
-                resize_handle.bind("<B1-Motion>", lambda e, c=i: self._on_divider_drag(e, c))
-                resize_handle.bind("<ButtonRelease-1>", lambda e, c=i: self._on_divider_release(e, c))
-
-        # Restore sort indicators if any
-        self._update_header_indicators()
-
-    def _on_header_click(self, column: str):
-        """Handle header click for sorting."""
-        if self.sort_column == column:
-            # Toggle sort direction
-            self.sort_ascending = not self.sort_ascending
-        else:
-            # New column, default to ascending
-            self.sort_column = column
-            self.sort_ascending = True
-
-        # Update header display with sort indicator
-        self._update_header_indicators()
-
-        # Apply sorting to filtered_ports
-        self._sort_ports()
-
-        # Update the display
-        self._update_list()
-
-    def _update_header_indicators(self):
-        """Update header labels to show sort direction."""
-        base_headers = self.COLUMN_CONFIG["headers"]
-
-        for header in base_headers:
-            label = self.header_labels.get(header)
-            if label:
-                if header == self.sort_column:
-                    # Show arrow for sorted column
-                    arrow = " \u25b2" if self.sort_ascending else " \u25bc"  # Up/Down arrow
-                    label.configure(text=header + arrow)
-                else:
-                    # No arrow for unsorted columns
-                    label.configure(text=header)
-
-    def _on_resize_enter(self, event, column):
-        """Change cursor when hovering over resize handle - DRY pattern from dashboard."""
-        event.widget.configure(cursor="sb_h_double_arrow")
-
-    def _on_resize_leave(self, event, column):
-        """Reset cursor when leaving resize handle - DRY pattern from dashboard."""
-        event.widget.configure(cursor="")
-
-    def _on_divider_press(self, event, column):
-        """Start column resize operation - DRY pattern from dashboard."""
-        self.resize_active = True
-        self.resize_column = column
-        self.resize_start_x = event.x_root
-
-    def _on_divider_drag(self, event, column):
-        """Handle column resize dragging - DRY pattern from dashboard."""
-        if not self.resize_active:
-            return
-
-        # Calculate the change in position
-        delta = event.x_root - self.resize_start_x
-
-        # Update the width of the current column
-        if delta != 0:
-            self.column_widths[column] = max(self.min_column_width, self.column_widths[column] + delta)
-            self.resize_start_x = event.x_root
-
-            # Apply the new width to the grid columns
-            self.headers_frame.grid_columnconfigure(column, minsize=self.column_widths[column])
-
-            # Update all row frames to match
-            for row_frame in self.row_frames.values():
-                row_frame.grid_columnconfigure(column, minsize=self.column_widths[column])
-
-    def _on_divider_release(self, event, column):
-        """Finish column resize operation - DRY pattern from dashboard."""
-        self.resize_active = False
-        self.resize_column = None
-
-    def _sort_ports(self):
-        """Sort the filtered_ports based on current sort settings.
-
-        Favorites are always sorted to the top, followed by regular sort order.
-        """
-        # Get favorite ports for sorting
-        favorite_ports = set()
-        if self.favorites_service:
-            favorite_ports = self.favorites_service.get_favorite_port_numbers()
-
-        key = self.header_to_key.get(self.sort_column) if self.sort_column else None
-
-        def get_sort_value(port):
-            # Primary sort: favorites first (0 for favorites, 1 for non-favorites)
-            port_num = port.get("port", 0)
-            is_fav = 0 if port_num in favorite_ports else 1
-
-            # Secondary sort: by column if specified
-            if key == "_risk":
-                # Sort by risk level: safe < caution < critical
-                risk = self.classifier.classify(port)
-                risk_order = {"safe": 0, "caution": 1, "critical": 2}
-                secondary = risk_order.get(risk, 0)
-            elif key == "_owner":
-                secondary = owner_column_text(port.get("owner")).lower()
-            elif key == "process_create_time":
-                # Sort by age: older processes first (ascending = oldest first)
-                # Use negative create_time so ascending = longest running first
-                secondary = -(port.get(key, 0) or 0)
-            elif key in ("port", "pid", "connection_count"):
-                # Numeric sorting
-                secondary = port.get(key, 0)
-            elif key:
-                # String sorting (case-insensitive)
-                secondary = str(port.get(key, "")).lower()
-            else:
-                # Default: sort by port number
-                secondary = port_num
-
-            return (is_fav, secondary)
-
-        reverse = not self.sort_ascending if self.sort_column else False
-        self.filtered_ports.sort(key=get_sort_value, reverse=reverse)
 
     def refresh(self):
         """Refresh the port list."""
@@ -1000,9 +737,6 @@ class PortListView(ctk.CTkFrame):
 
             self.filtered_ports.append(port)
 
-        # Apply current sorting if any
-        self._sort_ports()
-
         self._update_list()
         self.count_label.configure(text=count_text(len(self.filtered_ports), 0))
 
@@ -1011,404 +745,21 @@ class PortListView(ctk.CTkFrame):
         return ip in ("127.0.0.1", "::1", "localhost")
 
     def _update_list(self):
-        """Update the port list display."""
-        # The Treeview shows the flat view only, and only when there are ports (no ports: the old empty label)
-        tree_mode = self.port_tree is not None and not self.is_grouped_view and bool(self.filtered_ports)
-
-        # Save currently selected ports by their unique identifiers (port, pid, protocol), before the table changes.
-        # When the Treeview is on screen, its selection is the truth; otherwise the old row numbers are.
-        # (The row numbers may already point at other ports after a rescan.)
-        was_tree = self._tree_is_shown()
-        selected_port_keys = set()
-        if was_tree:
-            selected_port_keys = {self._port_key(port) for port in self.port_tree.selected_ports()}
-        else:
-            for idx in self.selected_indices:
-                if 0 <= idx < len(self.filtered_ports):
-                    port = self.filtered_ports[idx]
-                    key = (port.get("port"), port.get("pid"), port.get("protocol"))
-                    selected_port_keys.add(key)
-        self._show_tree(tree_mode)
-
-        # Clear existing rows
-        for widget in self.list_frame.winfo_children():
-            widget.destroy()
-
-        # Reset row tracking
-        self.row_frames = {}
-        self.group_frames = {}
-        self.selected_row_frame = None
-        self.selected_indices = set()
-
+        """Fill the table: the flat rows, or one row per program with its ports underneath (grouped view)."""
+        selected_port_keys = {self._port_key(port) for port in self.port_tree.selected_ports()}
         if not self.filtered_ports:
-            if self.port_tree is not None:  # no rows: the table is empty and nothing is selected
-                self.port_tree.fill([])
-                self._sync_selection()
-            self.empty_label = ctk.CTkLabel(
-                self.list_frame,
-                text="No ports found",
-                font=ctk.CTkFont(size=14),
-            )
-            self.empty_label.grid(row=0, column=0, pady=20)
-            self._update_selection_count()
+            self.port_tree.grid_remove()
+            self.port_tree.fill([])
+            self.empty_label.grid()  # no ports: the empty-state line in the table's place
+            self._sync_selection()
             return
-
+        self.empty_label.grid_remove()
+        self.port_tree.grid()
         if self.is_grouped_view:
-            # Build and display grouped view
             self._build_process_groups()
-            self._update_grouped_list(selected_port_keys)
-        elif tree_mode:
+            self._update_grouped_table(selected_port_keys)
+        else:
             self._update_tree_list(selected_port_keys)
-        else:
-            # Display flat view
-            self._update_flat_list(selected_port_keys)
-
-        # Update selected ports list and count
-        self._update_selected_ports_list()
-
-        # Update button states based on restored selection
-        if self.selected_indices:
-            self._set_action_buttons(True)
-            if self.selected_ports_list:
-                self.selected_port = self.selected_ports_list[0]
-                first_selected_idx = min(self.selected_indices)
-                self.selected_row_frame = self.row_frames.get(first_selected_idx)
-        else:
-            self._set_action_buttons(False)
-            self.selected_port = None
-
-        self._update_selection_count()
-
-    def _update_flat_list(self, selected_port_keys: set):
-        """Update the list in flat (non-grouped) view mode.
-
-        Args:
-            selected_port_keys: Set of (port, pid, protocol) tuples to restore selection
-        """
-        # Create rows and restore selection
-        for i, port in enumerate(self.filtered_ports):
-            self._create_row(i, port)
-
-            # Restore selection if this port was previously selected
-            key = (port.get("port"), port.get("pid"), port.get("protocol"))
-            if key in selected_port_keys:
-                self.selected_indices.add(i)
-                if i in self.row_frames:
-                    self.row_frames[i].configure(fg_color="#2196F3")
-                if self.last_selected_index is None:
-                    self.last_selected_index = i
-
-    def _update_grouped_list(self, selected_port_keys: set):
-        """Update the list in grouped view mode.
-
-        Args:
-            selected_port_keys: Set of (port, pid, protocol) tuples to restore selection
-        """
-        row_index = 0
-        port_index = 0  # Tracks index in filtered_ports for selection
-
-        for process_name, group in self.process_groups.items():
-            # Create group header row
-            self._create_group_header(row_index, process_name, group)
-            row_index += 1
-
-            # Create child port rows if group is expanded
-            if process_name in self.expanded_groups:
-                for port in group["ports"]:
-                    # Find the actual index in filtered_ports
-                    actual_index = self.filtered_ports.index(port) if port in self.filtered_ports else port_index
-                    self._create_grouped_port_row(row_index, actual_index, port)
-
-                    # Restore selection if this port was previously selected
-                    key = (port.get("port"), port.get("pid"), port.get("protocol"))
-                    if key in selected_port_keys:
-                        self.selected_indices.add(actual_index)
-                        if actual_index in self.row_frames:
-                            self.row_frames[actual_index].configure(fg_color="#2196F3")
-                        if self.last_selected_index is None:
-                            self.last_selected_index = actual_index
-
-                    row_index += 1
-                    port_index += 1
-            else:
-                port_index += len(group["ports"])
-
-    def _create_group_header(self, row_index: int, process_name: str, group: Dict[str, Any]):
-        """Create a process group header row.
-
-        Args:
-            row_index: Grid row index for this header
-            process_name: Name of the process
-            group: Group data dictionary with port_count, aggregate_risk, etc.
-        """
-        from ..components.dialogs import Tooltip
-
-        is_expanded = process_name in self.expanded_groups
-        port_count = group["port_count"]
-        pid_count = group["pid_count"]
-        aggregate_risk = group["aggregate_risk"]
-        total_connections = group["total_connections"]
-
-        # Risk level colors
-        colors = {
-            "safe": "#4CAF50",
-            "caution": "#FF9800",
-            "critical": "#F44336",
-        }
-        risk_color = colors.get(aggregate_risk, "#FFFFFF")
-
-        # Create group header frame with distinct background
-        group_frame = ctk.CTkFrame(self.list_frame, fg_color=("#E3F2FD", "#1A3A5C"))
-        group_frame.grid(row=row_index, column=0, sticky="ew", pady=2)
-        group_frame.grid_columnconfigure(1, weight=1)  # Process name column expands
-
-        self.group_frames[process_name] = group_frame
-
-        # Expand/collapse indicator
-        expand_icon = "▼" if is_expanded else "▶"
-        expand_label = ctk.CTkLabel(
-            group_frame,
-            text=expand_icon,
-            font=ctk.CTkFont(size=12),
-            width=30,
-            cursor="hand2",
-        )
-        expand_label.grid(row=0, column=0, padx=5, pady=8)
-        expand_label.bind("<Button-1>", lambda e, pn=process_name: self._toggle_group_expand(pn))
-
-        # Process name with port count and service names
-        name_text = f"{process_name} ({port_count} port{'s' if port_count != 1 else ''})"
-        service_names_in_group = sorted(group.get("service_names_set", set()))
-        if service_names_in_group:
-            if len(service_names_in_group) <= 3:
-                name_text += f" - {', '.join(service_names_in_group)}"
-            else:
-                shown = ", ".join(service_names_in_group[:3])
-                name_text += f" - {shown}, +{len(service_names_in_group) - 3} more"
-        # Owner of the group's programs (services are listed above, so only other owners are shown)
-        group_owner = group["ports"][0].get("owner") if group.get("ports") else None
-        if group_owner and group_owner.kind != OWNER_SERVICE:
-            name_text += f" - {owner_column_text(group_owner)}"
-        if pid_count > 1:
-            name_text += f" | {pid_count} instances"
-        process_label = ctk.CTkLabel(
-            group_frame,
-            text=name_text,
-            font=ctk.CTkFont(weight="bold"),
-            anchor="w",
-            cursor="hand2",
-        )
-        process_label.grid(row=0, column=1, padx=5, pady=8, sticky="ew")
-        process_label.bind("<Button-1>", lambda e, pn=process_name: self._toggle_group_expand(pn))
-        process_label.bind("<Double-Button-1>", lambda e, pn=process_name: self._select_group(pn, e))
-
-        # Tooltip showing more details
-        group_tooltip = f"Click to expand/collapse\nDouble-click to select all {port_count} ports\n\nTotal connections: {total_connections}"
-        if service_names_in_group:
-            group_tooltip += "\n\nServices:\n" + "\n".join(f"  - {s}" for s in service_names_in_group)
-        if group_owner and group_owner.kind != OWNER_SERVICE:
-            group_tooltip += "\n\n" + owner_tooltip_text(group_owner)
-        Tooltip(process_label, group_tooltip)
-
-        # Total connections
-        conn_label = ctk.CTkLabel(
-            group_frame,
-            text=f"{total_connections} conn",
-            font=ctk.CTkFont(size=11),
-            width=60,
-        )
-        conn_label.grid(row=0, column=2, padx=5, pady=8)
-
-        # Aggregate risk indicator
-        risk_levels = group["risk_levels"]
-        risk_text = []
-        if risk_levels["critical"] > 0:
-            risk_text.append(f"🔴{risk_levels['critical']}")
-        if risk_levels["caution"] > 0:
-            risk_text.append(f"🟡{risk_levels['caution']}")
-        if risk_levels["safe"] > 0:
-            risk_text.append(f"🟢{risk_levels['safe']}")
-
-        risk_label = ctk.CTkLabel(
-            group_frame,
-            text=" ".join(risk_text) if risk_text else "●",
-            text_color=risk_color,
-            font=ctk.CTkFont(size=11),
-            width=100,
-        )
-        risk_label.grid(row=0, column=3, padx=5, pady=8)
-        Tooltip(risk_label, f"Risk breakdown:\nCritical: {risk_levels['critical']}\nCaution: {risk_levels['caution']}\nSafe: {risk_levels['safe']}")
-
-        # Select all button for group
-        select_btn = ctk.CTkButton(
-            group_frame,
-            text="Select All",
-            command=lambda pn=process_name: self._select_group(pn),
-            width=70,
-            height=24,
-            font=ctk.CTkFont(size=11),
-        )
-        select_btn.grid(row=0, column=4, padx=5, pady=8)
-
-        # Bind click on group header frame
-        group_frame.bind("<Button-1>", lambda e, pn=process_name: self._toggle_group_expand(pn))
-
-    def _create_grouped_port_row(self, row_index: int, port_index: int, port: Dict[str, Any]):
-        """Create a port row within a process group (indented child row).
-
-        Args:
-            row_index: Grid row index for display
-            port_index: Index in filtered_ports for selection tracking
-            port: Port dictionary
-        """
-        from ..components.dialogs import Tooltip, VulnerabilityDetailsDialog
-
-        risk = self.classifier.classify(port)
-        recommendation = self.classifier.get_recommendation(port)
-        is_suspicious = recommendation.get("suspicious", False)
-        has_conflict = self.classifier.has_conflict(port)
-        has_socket_issue = self.classifier.has_socket_issue(port)
-
-        # Check for vulnerabilities
-        has_vulnerabilities = False
-        vulnerability_info = None
-        if self.vulnerability_db:
-            vulnerability_info = self.vulnerability_db.get_vulnerability_summary(port)
-            has_vulnerabilities = vulnerability_info is not None
-
-        colors = {
-            "safe": "#4CAF50",
-            "caution": "#FF9800",
-            "critical": "#F44336",
-            "suspicious": "#9C27B0",
-            "conflict": "#E91E63",
-            "vulnerable": "#B71C1C",
-        }
-
-        # Create child row frame with indentation
-        row_frame = ctk.CTkFrame(self.list_frame)
-        row_frame.grid(row=row_index, column=0, sticky="ew", pady=1, padx=(20, 0))  # Indent 20px
-
-        # Configure columns for grouped view using dynamic widths
-        config = self.GROUPED_COLUMN_CONFIG
-        default_minwidths = config["minwidths"]
-        # Use dynamic column widths if available, otherwise use default minwidths
-        minwidths = [self.column_widths.get(i, default_minwidths[i]) for i in range(len(default_minwidths))]
-
-        for col_idx, (weight, minwidth) in enumerate(zip(config["weights"], default_minwidths)):
-            col_width = self.column_widths.get(col_idx, minwidth)
-            row_frame.grid_columnconfigure(col_idx, weight=0, minsize=col_width)
-
-        self.row_frames[port_index] = row_frame
-
-        # Click handlers
-        click_handler = lambda e, idx=port_index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf)
-        right_click_handler = lambda e, idx=port_index, p=port, rf=row_frame: self._on_row_right_click(e, idx, p, rf)
-        row_frame.bind("<Button-1>", click_handler)
-        row_frame.bind("<Button-3>", right_click_handler)
-
-        # Indent placeholder (empty first column)
-        indent_label = ctk.CTkLabel(row_frame, text="", width=minwidths[0])
-        indent_label.grid(row=0, column=0, padx=2, pady=5)
-        indent_label.bind("<Button-1>", click_handler)
-
-        # Port number
-        port_num = port.get("port", "")
-        port_label = ctk.CTkLabel(row_frame, text=str(port_num), width=minwidths[1], anchor="w")
-        port_label.grid(row=0, column=1, padx=5, pady=5, sticky="ew")
-        port_label.bind("<Button-1>", click_handler)
-        port_label.bind("<Button-3>", right_click_handler)
-
-        port_description = self.classifier.get_description(port_num)
-        if port_description:
-            Tooltip(port_label, f"Port {port_num}: {port_description}")
-
-        # Protocol
-        protocol_label = ctk.CTkLabel(row_frame, text=port.get("protocol", ""), width=minwidths[2], anchor="w")
-        protocol_label.grid(row=0, column=2, padx=5, pady=5, sticky="ew")
-        protocol_label.bind("<Button-1>", click_handler)
-        protocol_label.bind("<Button-3>", right_click_handler)
-
-        # PID (column 3)
-        pid_label = ctk.CTkLabel(row_frame, text=str(port.get("pid", "")), width=minwidths[3], anchor="w")
-        pid_label.grid(row=0, column=3, padx=5, pady=5, sticky="ew")
-        pid_label.bind("<Button-1>", click_handler)
-        pid_label.bind("<Button-3>", right_click_handler)
-
-        # Age (column 4)
-        age_text, age_tooltip = self._format_process_age(port)
-        age_label = ctk.CTkLabel(row_frame, text=age_text, width=minwidths[4], anchor="w")
-        age_label.grid(row=0, column=4, padx=5, pady=5, sticky="ew")
-        age_label.bind("<Button-1>", click_handler)
-        age_label.bind("<Button-3>", right_click_handler)
-        if age_tooltip:
-            Tooltip(age_label, age_tooltip)
-
-        # Connection count (column 5)
-        connection_count = port.get("connection_count", 1)
-        established_count = port.get("established_count", 0)
-        conn_text = str(connection_count)
-        if established_count > 0:
-            conn_text = f"{connection_count} ({established_count})"
-
-        conn_label = ctk.CTkLabel(
-            row_frame,
-            text=conn_text,
-            width=minwidths[5],
-            anchor="w",
-            cursor="hand2" if connection_count > 0 else "",
-            text_color=("#2196F3", "#64B5F6") if connection_count > 1 else None,
-        )
-        conn_label.grid(row=0, column=5, padx=5, pady=5, sticky="ew")
-        conn_label.bind("<Button-1>", lambda e, p=port: self._show_connection_details(e, p))
-        conn_label.bind("<Button-3>", right_click_handler)
-
-        # Status indicator (column 6)
-        # Build status text and determine color priority
-        risk_text = risk.capitalize()
-        status_parts = []
-
-        if has_vulnerabilities:
-            severity = vulnerability_info.get("highest_severity", "unknown")
-            cve_id = vulnerability_info.get("most_severe", {}).get("cve_id", "CVE")
-            status_text = f"!!! {cve_id}"
-            status_color = colors.get("vulnerable", "#B71C1C")
-        elif has_conflict or has_socket_issue:
-            if has_conflict:
-                status_parts.append("! Conflict")
-            else:
-                status_parts.append("~ TIME_WAIT")
-            # Show risk level along with the issue
-            status_parts.append(f"[{risk_text}]")
-            status_text = " ".join(status_parts)
-            status_color = colors.get("conflict", "#E91E63")
-        elif is_suspicious:
-            status_text = f"⚠ Suspicious [{risk_text}]"
-            status_color = colors.get("suspicious", "#9C27B0")
-        else:
-            status_text = risk_text
-            status_color = colors.get(risk, "#FFFFFF")
-
-        status_label = ctk.CTkLabel(
-            row_frame,
-            text=status_text,
-            text_color=status_color,
-            width=minwidths[6],
-            anchor="w",
-            cursor="hand2" if has_vulnerabilities else "",
-        )
-        status_label.grid(row=0, column=6, padx=5, pady=5, sticky="ew")
-        status_label.bind("<Button-1>", click_handler)
-        status_label.bind("<Button-3>", right_click_handler)
-
-        if has_vulnerabilities:
-            status_label.bind("<Button-1>", lambda e, p=port, vi=vulnerability_info: self._show_vulnerability_details(e, p, vi))
-
-        # Tooltip with recommendation
-        tooltip_text = recommendation.get("text", "")
-        if port_description:
-            tooltip_text = f"{port_description}\n{tooltip_text}"
-        Tooltip(status_label, tooltip_text)
 
     @staticmethod
     def _format_process_age(port: Dict[str, Any]) -> tuple:
@@ -1453,267 +804,6 @@ class PortListView(ctk.CTkFrame):
         tooltip = f"Started: {start_dt.strftime('%Y-%m-%d %H:%M:%S')}\nRunning for: {age_text}"
 
         return (age_text, tooltip)
-
-    def _create_row(self, index: int, port: Dict[str, Any]):
-        """Create a port row."""
-        from ..components.dialogs import Tooltip, VulnerabilityDetailsDialog
-
-        risk = self.classifier.classify(port)
-        recommendation = self.classifier.get_recommendation(port)
-        is_suspicious = recommendation.get("suspicious", False)
-        has_conflict = self.classifier.has_conflict(port)
-        has_socket_issue = self.classifier.has_socket_issue(port)
-
-        # Check for vulnerabilities
-        has_vulnerabilities = False
-        vulnerability_info = None
-        if self.vulnerability_db:
-            vulnerability_info = self.vulnerability_db.get_vulnerability_summary(port)
-            has_vulnerabilities = vulnerability_info is not None
-
-        # Check for custom categories
-        custom_category = None
-        if self.custom_categories:
-            custom_category = self.custom_categories.get_primary_category(port)
-
-        # Check if port is a favorite
-        port_num = port.get("port", 0)
-        is_favorite = False
-        if self.favorites_service:
-            is_favorite = self.favorites_service.is_favorite(port_num)
-
-        colors = {
-            "safe": "#4CAF50",
-            "caution": "#FF9800",
-            "critical": "#F44336",
-            "suspicious": "#9C27B0",  # Purple for suspicious ports
-            "conflict": "#E91E63",  # Pink for conflicts
-            "vulnerable": "#B71C1C",  # Deep red for vulnerabilities
-        }
-
-        # Get column configuration for consistent alignment with headers
-        weights = self.COLUMN_CONFIG["weights"]
-        default_minwidths = self.COLUMN_CONFIG["minwidths"]
-        # Use dynamic column widths if available, otherwise use default minwidths
-        minwidths = [self.column_widths.get(i, default_minwidths[i]) for i in range(len(default_minwidths))]
-
-        row_frame = ctk.CTkFrame(self.list_frame)
-        row_frame.grid(row=index, column=0, sticky="ew", pady=2)
-
-        # Apply same column configuration as headers for alignment using dynamic widths
-        for col_idx, (weight, minwidth) in enumerate(zip(weights, minwidths)):
-            # Use dynamic column width if available, otherwise use minwidth
-            col_width = self.column_widths.get(col_idx, minwidth)
-            row_frame.grid_columnconfigure(col_idx, weight=0, minsize=col_width)
-
-        # Store reference to row frame for selection highlighting
-        self.row_frames[index] = row_frame
-
-        # Bind click event to the frame (pass index for multi-select)
-        click_handler = lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf)
-        row_frame.bind("<Button-1>", click_handler)
-
-        # Bind right-click for context menu
-        right_click_handler = lambda e, idx=index, p=port, rf=row_frame: self._on_row_right_click(e, idx, p, rf)
-        row_frame.bind("<Button-3>", right_click_handler)
-
-        # Favorite star icon (column 0)
-        star_icon = "★" if is_favorite else "☆"
-        star_color = ("#FFD700", "#FFC107") if is_favorite else ("#808080", "#A0A0A0")  # Gold when favorite, gray otherwise
-        star_label = ctk.CTkLabel(
-            row_frame,
-            text=star_icon,
-            width=minwidths[0],
-            anchor="center",
-            cursor="hand2",
-            text_color=star_color,
-            font=ctk.CTkFont(size=16),
-        )
-        star_label.grid(row=0, column=0, padx=2, pady=5, sticky="ew")
-        star_label.bind("<Button-1>", lambda e, pn=port_num: self._toggle_favorite(pn))
-        Tooltip(star_label, "Click to toggle favorite" if not is_favorite else "Click to remove from favorites")
-
-        # Port number with tooltip showing description (column 1)
-        port_label = ctk.CTkLabel(row_frame, text=str(port_num), width=minwidths[1], anchor="w")
-        port_label.grid(row=0, column=1, padx=5, pady=5, sticky="ew")
-        port_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
-        port_label.bind("<Button-3>", right_click_handler)
-
-        # Add tooltip showing port description if available
-        port_description = self.classifier.get_description(port_num)
-        if port_description:
-            Tooltip(port_label, f"Port {port_num}: {port_description}")
-
-        # Protocol (column 2)
-        protocol_label = ctk.CTkLabel(row_frame, text=port.get("protocol", ""), width=minwidths[2], anchor="w")
-        protocol_label.grid(row=0, column=2, padx=5, pady=5, sticky="ew")
-        protocol_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
-        protocol_label.bind("<Button-3>", right_click_handler)
-
-        # Process name with tooltip showing full path (column 3)
-        # Build display text: append service names for service host processes
-        process_display = port.get("process", "")
-        service_names = port.get("service_names", [])
-        full_process_display = process_display
-        if service_names:
-            if len(service_names) <= 2:
-                full_process_display = f"{process_display} [{', '.join(service_names)}]"
-            else:
-                shown = ", ".join(service_names[:2])
-                full_process_display = f"{process_display} [{shown}, +{len(service_names) - 2} more]"
-
-        # Add custom category suffix if applicable
-        if custom_category:
-            full_process_display = f"{full_process_display} [{custom_category.name}]"
-
-        # Truncate to fit column width (~30 chars for 200px column)
-        col3_width = self.column_widths.get(3, 200)
-        max_chars = max(6, col3_width // self.PIXELS_PER_CHAR)
-        truncated = full_process_display
-        if len(full_process_display) > max_chars:
-            truncated = full_process_display[:max_chars - 1] + "\u2026"
-
-        process_label = ctk.CTkLabel(
-            row_frame, text=truncated, width=col3_width, anchor="w",
-        )
-        process_label.grid(row=0, column=3, padx=5, pady=5, sticky="ew")
-        process_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
-        process_label.bind("<Button-3>", right_click_handler)
-
-        # Tooltip showing full process name, path, and service names
-        process_path = port.get("process_path", "")
-        tooltip_parts = [full_process_display]
-        if process_path:
-            tooltip_parts.append(f"Path: {process_path}")
-        if service_names:
-            tooltip_parts.append("Services: " + ", ".join(service_names))
-        if custom_category:
-            tooltip_parts.append(f"Category: {custom_category.name}\n{custom_category.description}")
-        Tooltip(process_label, "\n".join(tooltip_parts))
-
-        # Owner in plain words, with maker, file, drive and safety line on hover (column 4)
-        owner = port.get("owner")
-        col4_width = self.column_widths.get(4, minwidths[4])
-        owner_text = owner_column_text(owner, max_chars=max(6, col4_width // self.PIXELS_PER_CHAR))
-        owner_label = ctk.CTkLabel(row_frame, text=owner_text, width=col4_width, anchor="w")
-        owner_label.grid(row=0, column=4, padx=5, pady=5, sticky="ew")
-        owner_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
-        owner_label.bind("<Button-3>", right_click_handler)
-        if owner:
-            Tooltip(owner_label, owner_tooltip_text(owner))
-
-        # PID (column 5)
-        pid_label = ctk.CTkLabel(row_frame, text=str(port.get("pid", "")), width=minwidths[5], anchor="w")
-        pid_label.grid(row=0, column=5, padx=5, pady=5, sticky="ew")
-        pid_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
-        pid_label.bind("<Button-3>", right_click_handler)
-
-        # Age / uptime (column 5)
-        age_text, age_tooltip = self._format_process_age(port)
-        age_label = ctk.CTkLabel(row_frame, text=age_text, width=minwidths[6], anchor="w")
-        age_label.grid(row=0, column=6, padx=5, pady=5, sticky="ew")
-        age_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
-        age_label.bind("<Button-3>", right_click_handler)
-        if age_tooltip:
-            Tooltip(age_label, age_tooltip)
-
-        # Connection count with clickable expand button (column 6)
-        connection_count = port.get("connection_count", 1)
-        established_count = port.get("established_count", 0)
-
-        # Create clickable connection count label
-        conn_text = str(connection_count)
-        if established_count > 0:
-            conn_text = f"{connection_count} ({established_count})"
-
-        conn_label = ctk.CTkLabel(
-            row_frame,
-            text=conn_text,
-            width=minwidths[7],
-            anchor="w",
-            cursor="hand2" if connection_count > 0 else "",
-            text_color=("#2196F3", "#64B5F6") if connection_count > 1 else None,
-        )
-        conn_label.grid(row=0, column=7, padx=5, pady=5, sticky="ew")
-        conn_label.bind("<Button-1>", lambda e, p=port: self._show_connection_details(e, p))
-        conn_label.bind("<Button-3>", right_click_handler)
-
-        # Add tooltip for connections column
-        conn_tooltip = f"Click to view {connection_count} connection(s)"
-        if established_count > 0:
-            conn_tooltip += f"\n({established_count} established)"
-        Tooltip(conn_label, conn_tooltip)
-
-        # Status indicator with tooltip showing recommendation (column 7)
-        # Priority: Vulnerability > Conflict > Suspicious > Risk
-        if has_vulnerabilities:
-            severity = vulnerability_info.get("highest_severity", "unknown")
-            count = vulnerability_info.get("count", 1)
-            cve_id = vulnerability_info.get("most_severe", {}).get("cve_id", "CVE")
-            status_text = f"!!! {cve_id}"
-            status_color = colors.get("vulnerable", "#B71C1C")
-        elif has_conflict or has_socket_issue:
-            conflict_info = self.classifier.get_conflict_info(port)
-            risk_text = risk.capitalize()
-            if has_conflict:
-                status_text = f"! Conflict [{risk_text}]"
-            else:
-                status_text = f"~ TIME_WAIT [{risk_text}]"
-            status_color = colors.get("conflict", "#E91E63")
-        elif is_suspicious:
-            risk_text = risk.capitalize()
-            status_text = f"⚠ Suspicious [{risk_text}]"
-            status_color = colors.get("suspicious", "#9C27B0")
-        else:
-            status_text = risk.capitalize()
-            status_color = colors.get(risk, "#FFFFFF")
-
-        status_label = ctk.CTkLabel(
-            row_frame,
-            text=status_text,
-            text_color=status_color,
-            width=minwidths[8],
-            anchor="w",
-            cursor="hand2" if has_vulnerabilities else "",
-        )
-        status_label.grid(row=0, column=8, padx=5, pady=5, sticky="ew")
-        status_label.bind("<Button-1>", lambda e, idx=index, p=port, rf=row_frame: self._on_row_click(e, idx, p, rf))
-        status_label.bind("<Button-3>", right_click_handler)
-
-        # Make vulnerable ports clickable to show details dialog
-        if has_vulnerabilities:
-            status_label.bind("<Button-1>", lambda e, p=port, vi=vulnerability_info: self._show_vulnerability_details(e, p, vi))
-
-        # Add tooltip with recommendation text
-        tooltip_text = recommendation.get("text", "")
-        if port_description:
-            tooltip_text = f"{port_description}\n{tooltip_text}"
-
-        # Add conflict warning to tooltip if applicable
-        if has_conflict or has_socket_issue:
-            conflict_info = self.classifier.get_conflict_info(port)
-            if conflict_info:
-                conflict_msg = conflict_info.get("message", "")
-                conflict_suggestion = conflict_info.get("suggestion", "")
-                tooltip_text = f"⚠️ CONFLICT: {conflict_msg}\n\nSuggestion: {conflict_suggestion}\n\n{tooltip_text}"
-
-        # Add suspicious reason to tooltip if applicable
-        suspicious_reason = recommendation.get("suspicious_reason")
-        if suspicious_reason and not suspicious_reason in tooltip_text:
-            tooltip_text = f"⚠️ {suspicious_reason}\n\n{tooltip_text}"
-
-        # Add vulnerability warning to tooltip if applicable
-        if has_vulnerabilities:
-            vuln_count = vulnerability_info.get("count", 0)
-            highest_severity = vulnerability_info.get("highest_severity", "unknown")
-            most_severe = vulnerability_info.get("most_severe", {})
-            cve_id = most_severe.get("cve_id", "Unknown")
-            cvss = most_severe.get("cvss_score", 0)
-            vuln_desc = most_severe.get("description", "")[:100] + "..." if len(most_severe.get("description", "")) > 100 else most_severe.get("description", "")
-            remediation = most_severe.get("remediation", "")
-            tooltip_text = f"!!! VULNERABILITY DETECTED !!!\n\n{cve_id} ({highest_severity.upper()}, CVSS: {cvss})\n{vuln_desc}\n\nRemediation: {remediation}\n\nClick for full details.\n\n{tooltip_text}"
-
-        Tooltip(status_label, tooltip_text)
 
     def _show_vulnerability_details(self, event, port: Dict[str, Any], vulnerability_info: Dict[str, Any]):
         """Show vulnerability details dialog.
@@ -1778,100 +868,12 @@ class PortListView(ctk.CTkFrame):
             connections=connections,
         )
 
-    def _on_row_click(self, event, index: int, port: Dict[str, Any], row_frame: ctk.CTkFrame):
-        """Handle row click with multi-selection support.
-
-        Args:
-            event: Tkinter event with modifier key state
-            index: Index of the clicked row in filtered_ports
-            port: Port dictionary for the clicked row
-            row_frame: The frame widget of the clicked row
-        """
-        # Check modifier keys
-        ctrl_pressed = event.state & 0x4  # Control key
-        shift_pressed = event.state & 0x1  # Shift key
-
-        if ctrl_pressed:
-            # Ctrl+click: Toggle individual selection
-            if index in self.selected_indices:
-                # Deselect this row
-                self.selected_indices.discard(index)
-                row_frame.configure(fg_color="transparent")
-            else:
-                # Add to selection
-                self.selected_indices.add(index)
-                row_frame.configure(fg_color="#2196F3")
-            self.last_selected_index = index
-
-        elif shift_pressed and self.last_selected_index is not None:
-            # Shift+click: Range selection from last selected to current
-            start = min(self.last_selected_index, index)
-            end = max(self.last_selected_index, index)
-
-            # Add all rows in range to selection
-            for i in range(start, end + 1):
-                self.selected_indices.add(i)
-                if i in self.row_frames:
-                    self.row_frames[i].configure(fg_color="#2196F3")
-
-        else:
-            # Regular click: Clear selection and select only this row
-            self._clear_selection_highlighting()
-            self.selected_indices = {index}
-            self.last_selected_index = index
-            row_frame.configure(fg_color="#2196F3")
-
-        # Update selected_ports_list based on selected indices
-        self._update_selected_ports_list()
-
-        # Update button states based on selection
-        if self.selected_indices:
-            self._set_action_buttons(True)
-            # For backwards compatibility, set selected_port to first selected
-            self.selected_port = self.selected_ports_list[0] if self.selected_ports_list else None
-            self.selected_row_frame = row_frame
-        else:
-            self._set_action_buttons(False)
-            self.selected_port = None
-            self.selected_row_frame = None
-
-        # Update selection count display
-        self._update_selection_count()
-
-        # Send command for the clicked port to CLI panel
-        if self.on_command:
-            from ..utils.platform import get_kill_command
-            cmd = get_kill_command(port.get("pid", 0))
-            self.on_command(cmd)
-
-    def _clear_selection_highlighting(self):
-        """Clear visual highlighting from all selected rows."""
-        if self.port_tree is not None:
-            self.port_tree.clear_selection()
-        for idx in self.selected_indices:
-            if idx in self.row_frames:
-                self.row_frames[idx].configure(fg_color="transparent")
-        self.selected_indices = set()
-
     # --- Treeview table (flat view) -------------------------------------------
 
     @staticmethod
     def _port_key(port: Dict[str, Any]) -> tuple:
         """The unique identifier of a port row: (port, pid, protocol)."""
         return (port.get("port"), port.get("pid"), port.get("protocol"))
-
-    def _show_tree(self, show: bool):
-        """Show the Treeview (flat view) or the old list and headers (grouped view, or no ports)."""
-        if self.port_tree is None:
-            return
-        if show:
-            self.headers_frame.grid_remove()
-            self.list_frame.grid_remove()
-            self.port_tree.grid()
-        else:
-            self.port_tree.grid_remove()
-            self.headers_frame.grid()
-            self.list_frame.grid()
 
     def _tree_row(self, port: Dict[str, Any]):
         """One table row: the same inputs the old row builder used, turned into cell texts."""
@@ -1902,20 +904,42 @@ class PortListView(ctk.CTkFrame):
         )
 
     def _update_tree_list(self, selected_port_keys: set):
-        """Fill the Treeview with the filtered ports and restore the selection by (port, pid, protocol)."""
+        """Fill the table with the filtered ports (flat view) and restore the selection by (port, pid, protocol)."""
         favorites = self.favorites_service.get_favorite_port_numbers() if self.favorites_service else frozenset()
         self.port_tree.fill([self._tree_row(port) for port in self.filtered_ports], favorites=favorites)
         self.port_tree.select_where(lambda port: self._port_key(port) in selected_port_keys)
         self._sync_selection()
 
+    def _update_grouped_table(self, selected_port_keys: set):
+        """Fill the table in the grouped view: one program row per program, its ports underneath when open."""
+        favorites = self.favorites_service.get_favorite_port_numbers() if self.favorites_service else frozenset()
+        groups = []
+        for process_name, group in self.process_groups.items():
+            owner = group["ports"][0].get("owner") if group["ports"] else None
+            owner_label = owner_column_text(owner) if owner and owner.kind != OWNER_SERVICE else None
+            texts = group_cell_texts(
+                process_name,
+                group["port_count"],
+                group["pid_count"],
+                sorted(group["service_names_set"]),
+                owner_label,
+                group["total_connections"],
+                group["risk_levels"],
+            )
+            # The table draws no arrows, so the open or closed state is shown in the text
+            marker = "▼ " if process_name in self.expanded_groups else "▶ "
+            texts["process"] = marker + texts["process"]
+            rows = [self._tree_row(port) for port in group["ports"]]
+            groups.append((process_name, texts, group["aggregate_risk"], rows))
+        self.port_tree.fill_grouped(groups, favorites=favorites, expanded=self.expanded_groups)
+        self.port_tree.select_where(lambda port: self._port_key(port) in selected_port_keys)
+        self._sync_selection()
+        self._update_expand_button_text()
+
     def _on_appearance_change(self, *_args):
         """The app switched between light and dark: colour the Treeview to match."""
         if self.port_tree is not None:
             self.port_tree.apply_mode(ctk.get_appearance_mode().lower())
-
-    def _tree_is_shown(self) -> bool:
-        """True when the Treeview table is on screen (the flat view with ports)."""
-        return self.port_tree is not None and self.port_tree.winfo_manager() == "grid"
 
     def _index_of_port(self, port: Dict[str, Any]) -> Optional[int]:
         """The row number of a port in filtered_ports, found by its (port, pid, protocol) key."""
@@ -1926,13 +950,19 @@ class PortListView(ctk.CTkFrame):
         return None
 
     def _on_tree_select(self, event=None):
-        """The Treeview's selection changed (click, Ctrl or Shift click, arrow keys)."""
+        """The table's selection changed (click, Ctrl or Shift click, arrow keys). Program rows are not selectable."""
+        self.port_tree.drop_program_rows_from_selection()
         self._sync_selection()
         self.port_tree.reveal()
 
     def _on_tree_click(self, event):
         """A click in the table. The star toggles a favourite; Connections and a status with details open them.
+        A click on a program row opens or closes it; a second click within a moment selects all its ports.
         Those clicks do not select the row, as before. Other cells use the Treeview's own selection."""
+        program = self.port_tree.program_at(event.x, event.y)
+        if program is not None:
+            self._on_program_click(program)
+            return "break"
         cell = self.port_tree.cell_at(event.x, event.y)
         if cell is None:
             return None
@@ -1950,51 +980,59 @@ class PortListView(ctk.CTkFrame):
                 return "break"
         return None
 
+    def _on_program_click(self, program: str):
+        """A click on a program row opens or closes it at once. A second click on the same row within half a second
+        is a double-click: it undoes the open or close, and selects all the program's ports."""
+        now = time.monotonic()
+        last = self._last_program_click
+        if last is not None and last[0] == program and now - last[1] <= PROGRAM_DOUBLE_CLICK_S:
+            self._last_program_click = None
+            self._toggle_group_expand(program)  # undo the first click's open or close
+            self._select_group(program)
+            return
+        self._last_program_click = (program, now)
+        self._toggle_group_expand(program)
+
     def _on_tree_right_click(self, event):
-        """Right-click on a table row: the same menu as before."""
+        """Right-click on a table row: the same menu as before. On a program row: its own short menu."""
+        program = self.port_tree.program_at(event.x, event.y)
+        if program is not None:
+            self._on_program_right_click(event, program)
+            return
         cell = self.port_tree.cell_at(event.x, event.y)
         if cell is None:
             return
         port, _ = cell
         index = self._index_of_port(port)
         if index is not None:
-            self._on_row_right_click(event, index, port, None)
+            self._on_row_right_click(event, index, port)
+
+    def _on_program_right_click(self, event, program: str):
+        """Menu for a program row: select all its ports, or open or close it."""
+        context_menu = make_menu(self.winfo_toplevel())
+        context_menu.add_command(
+            label=f"Select all in '{program}'",
+            command=lambda: self._select_group(program)
+        )
+        if program in self.expanded_groups:
+            context_menu.add_command(label="Collapse", command=lambda: self._toggle_group_expand(program))
+        else:
+            context_menu.add_command(label="Expand", command=lambda: self._toggle_group_expand(program))
+        try:
+            context_menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            context_menu.grab_release()
 
     def _sync_selection(self):
-        """The one place that copies the Treeview's selection into the side panel, the count and the Release targets."""
+        """The one place that copies the table's selection into the side panel, the count and the Release targets."""
         ports = self.port_tree.selected_ports()
         index_by_key = {self._port_key(port): index for index, port in enumerate(self.filtered_ports)}
         self.selected_indices = {index_by_key[self._port_key(port)] for port in ports
                                  if self._port_key(port) in index_by_key}
         self.selected_ports_list = list(ports)
-        self.last_selected_index = max(self.selected_indices) if self.selected_indices else None
         self._set_action_buttons(bool(ports))
         self.selected_port = ports[0] if ports else None  # the setter refreshes the side panel
         self._update_selection_count()
-
-    def scroll_row_into_view(self, row_frame):
-        """Scroll the grouped view's grid just enough that the given row is fully visible (until step 1d)."""
-        canvas = self.list_frame._parent_canvas
-        self.list_frame.update_idletasks()
-        row_top = row_frame.winfo_y()
-        row_bottom = row_top + row_frame.winfo_height()
-        view_top = canvas.canvasy(0)
-        view_height = canvas.winfo_height()
-        if row_top < view_top:
-            target = row_top
-        elif row_bottom > view_top + view_height:
-            target = row_bottom - view_height
-        else:
-            return
-        total = max(self.list_frame.winfo_reqheight(), 1)
-        canvas.yview_moveto(max(target, 0) / total)
-
-    def _update_selected_ports_list(self):
-        """Update the list of selected port dictionaries based on selected indices."""
-        self.selected_ports_list = []
-        for idx in sorted(self.selected_indices):
-            if 0 <= idx < len(self.filtered_ports):
-                self.selected_ports_list.append(self.filtered_ports[idx])
 
     def _update_selection_count(self):
         """Update the selection count display in the UI."""
@@ -2005,34 +1043,8 @@ class PortListView(ctk.CTkFrame):
         """Handle Ctrl+A to select all visible rows."""
         if not self.filtered_ports:
             return "break"
-
-        if self._tree_is_shown():
-            self.port_tree.select_where(lambda port: True)
-            self._sync_selection()
-            return "break"
-
-        # Select all indices
-        self.selected_indices = set(range(len(self.filtered_ports)))
-        self.last_selected_index = len(self.filtered_ports) - 1
-
-        # Highlight all rows
-        for idx, frame in self.row_frames.items():
-            frame.configure(fg_color="#2196F3")
-
-        # Update selected ports list
-        self._update_selected_ports_list()
-
-        # Update button states
-        self._set_action_buttons(True)
-
-        # Set selected_port to first selected for backwards compatibility
-        if self.selected_ports_list:
-            self.selected_port = self.selected_ports_list[0]
-            self.selected_row_frame = self.row_frames.get(0)
-
-        # Update selection count display
-        self._update_selection_count()
-
+        self.port_tree.select_where(lambda port: True)
+        self._sync_selection()
         return "break"  # Prevent default Ctrl+A behavior (select all text)
 
     def _toggle_favorite(self, port_num: int):
@@ -2062,31 +1074,20 @@ class PortListView(ctk.CTkFrame):
         except Exception:
             pass
 
-    def _on_row_right_click(self, event, index: int, port: Dict[str, Any], row_frame: Optional[ctk.CTkFrame]):
-        """Handle right-click on a row to show context menu.
+    def _on_row_right_click(self, event, index: int, port: Dict[str, Any]):
+        """Handle right-click on a table row to show context menu.
 
         Args:
             event: Tkinter event with click coordinates
             index: Index of the clicked row in filtered_ports
             port: Port dictionary for the clicked row
-            row_frame: The frame widget of the clicked row (None in the Treeview table)
         """
-
         # First, select the row if not already selected
         if index not in self.selected_indices:
-            if self._tree_is_shown():
-                key = self._port_key(port)
-                self.port_tree.select_where(lambda p: self._port_key(p) == key)
-                self._sync_selection()
-                self.port_tree.show_selection()
-            else:
-                # Clear previous selection and select this row
-                self._clear_selection_highlighting()
-                self.selected_indices = {index}
-                self.last_selected_index = index
-                row_frame.configure(fg_color="#2196F3")
-                self._update_selected_ports_list()
-                self._update_selection_count()
+            key = self._port_key(port)
+            self.port_tree.select_where(lambda p: self._port_key(p) == key)
+            self._sync_selection()
+            self.port_tree.show_selection()
 
         # Get port info for context menu
         port_num = port.get("port", 0)
@@ -2220,73 +1221,19 @@ class PortListView(ctk.CTkFrame):
             context_menu.grab_release()
 
     def _select_ports_for_process(self, process_name: str):
-        """Select all ports belonging to a specific process.
-
-        Args:
-            process_name: Name of the process to select ports for
-        """
-        if self._tree_is_shown():
-            self.port_tree.select_where(lambda port: port.get("process") == process_name, add=True)
-            self._sync_selection()
-            return
-
-        for idx, port in enumerate(self.filtered_ports):
-            if port.get("process") == process_name:
-                self.selected_indices.add(idx)
-                if idx in self.row_frames:
-                    self.row_frames[idx].configure(fg_color="#2196F3")
-
-        # Update state
-        self._update_selected_ports_list()
-        self._update_selection_count()
-
-        # Update button states
-        if self.selected_indices:
-            self._set_action_buttons(True)
-            if self.selected_ports_list:
-                self.selected_port = self.selected_ports_list[0]
+        """Select all ports belonging to a specific process (added to the current selection)."""
+        self.port_tree.select_where(lambda port: port.get("process") == process_name, add=True)
+        self._sync_selection()
 
     def _deselect_ports_for_process(self, process_name: str):
-        """Deselect all ports belonging to a specific process.
-
-        Args:
-            process_name: Name of the process to deselect ports for
-        """
-        if self._tree_is_shown():
-            self.port_tree.deselect_where(lambda port: port.get("process") == process_name)
-            self._sync_selection()
-            return
-
-        for idx, port in enumerate(self.filtered_ports):
-            if port.get("process") == process_name:
-                self.selected_indices.discard(idx)
-                if idx in self.row_frames:
-                    self.row_frames[idx].configure(fg_color="transparent")
-
-        # Update state
-        self._update_selected_ports_list()
-        self._update_selection_count()
-
-        # Update button states
-        if not self.selected_indices:
-            self._set_action_buttons(False)
-            self.selected_port = None
-        elif self.selected_ports_list:
-            self.selected_port = self.selected_ports_list[0]
+        """Deselect all ports belonging to a specific process."""
+        self.port_tree.deselect_where(lambda port: port.get("process") == process_name)
+        self._sync_selection()
 
     def _clear_all_selection(self):
         """Clear all selected rows."""
-        if self._tree_is_shown():
-            self.port_tree.clear_selection()
-            self._sync_selection()
-            return
-        self._clear_selection_highlighting()
-        self.selected_indices = set()
-        self.selected_ports_list = []
-        self.selected_port = None
-        self.selected_row_frame = None
-        self._set_action_buttons(False)
-        self._update_selection_count()
+        self.port_tree.clear_selection()
+        self._sync_selection()
 
     def _on_select_process(self, event=None):
         """Handle Ctrl+Shift+P to select all ports for the currently selected process."""
@@ -2313,9 +1260,6 @@ class PortListView(ctk.CTkFrame):
             self._update_expand_button_text()
         else:
             self.expand_collapse_btn.grid_remove()
-
-        # Recreate headers for the new view mode
-        self._create_headers()
 
         # Rebuild the list in the new view mode
         self._update_list()
@@ -2416,44 +1360,13 @@ class PortListView(ctk.CTkFrame):
         self._update_list()
 
     def _select_group(self, process_name: str, event=None):
-        """Select all ports in a process group.
-
-        Args:
-            process_name: Name of the process group
-            event: Tkinter event (optional)
-        """
-        # Get all port indices for this process
-        indices_to_select = []
-        for idx, port in enumerate(self.filtered_ports):
-            if port.get("process") == process_name:
-                indices_to_select.append(idx)
-
-        # Check modifier keys
-        ctrl_pressed = event and (event.state & 0x4)
-
-        if ctrl_pressed:
-            # Add to existing selection
-            for idx in indices_to_select:
-                self.selected_indices.add(idx)
-        else:
-            # Replace selection
-            self._clear_selection_highlighting()
-            self.selected_indices = set(indices_to_select)
-
-        # Highlight rows
-        for idx in indices_to_select:
-            if idx in self.row_frames:
-                self.row_frames[idx].configure(fg_color="#2196F3")
-
-        # Update state
-        self._update_selected_ports_list()
-        self._update_selection_count()
-
-        # Update button states
-        if self.selected_indices:
-            self._set_action_buttons(True)
-            if self.selected_ports_list:
-                self.selected_port = self.selected_ports_list[0]
+        """Select all ports of a program in the grouped view. Ctrl adds them to the selection; otherwise they replace it."""
+        ports = self.port_tree.group_ports(process_name)
+        keys = {self._port_key(port) for port in ports}
+        ctrl_pressed = bool(event and (event.state & 0x4))
+        self.port_tree.select_where(lambda port: self._port_key(port) in keys, add=ctrl_pressed)
+        self._sync_selection()
+        self.port_tree.show_selection()
 
     def _release_targets(self) -> List[Dict[str, Any]]:
         """The ports the release card and the release act on: every selected port."""
@@ -2585,23 +1498,11 @@ class PortListView(ctk.CTkFrame):
 
     def _select_ports(self, ports: List[Dict[str, Any]]):
         """Select the rows of these ports (after a refresh), so they can be acted on again."""
-        if self._tree_is_shown():
-            keys = {self._port_key(port) for port in ports}
-            self.port_tree.select_where(lambda port: self._port_key(port) in keys)
-            self._sync_selection()
-            return
-        indices = indices_of_ports(self.filtered_ports, ports)
-        if not indices:
-            return
-        self.selected_indices = indices
-        self.last_selected_index = min(indices)  # The shift-click anchor starts at the first selected row
-        for idx in indices:
-            if idx in self.row_frames:
-                self.row_frames[idx].configure(fg_color="#2196F3")
-        self._update_selected_ports_list()
-        self._update_selection_count()
-        self._set_action_buttons(True)
-        self.selected_port = self.selected_ports_list[0]
+        keys = {self._port_key(port) for port in ports}
+        self.port_tree.select_where(lambda port: self._port_key(port) in keys)
+        self._sync_selection()
+        if self.port_tree.selected_ports():
+            self.port_tree.show_selection()
 
     def _finish_single_release(self, port: Dict[str, Any], state: str, message: str, commands_tried: List[str]):
         """The result of releasing one port: success line, or the same dialogs as before."""
@@ -2689,30 +1590,19 @@ class PortListView(ctk.CTkFrame):
     def _on_release_complete(self, released: Optional[List[Dict[str, Any]]] = None):
         """Handle cleanup and refresh after a port release or force kill.
 
-        released: the ports that were released. In the flat Treeview view only these are removed from the
-        selection (the others stay selected, as the design says). Without it, or in the grid, the whole
-        selection is cleared before the refresh, as before.
+        released: the ports that were released. Only these are removed from the selection (the others stay
+        selected, as the design says). Without it, the whole selection is cleared before the refresh.
         """
-        in_tree = self._tree_is_shown()
-        if in_tree and released is not None:
+        if released is not None:
             gone = {self._port_key(port) for port in released}
             keep = {self._port_key(port) for port in self.port_tree.selected_ports()} - gone
             self.port_tree.select_where(lambda port: self._port_key(port) in keep)
-            self._sync_selection()  # the panel and the count follow the remaining selection before the refill
-        elif in_tree:
-            self.port_tree.clear_selection()
-            self._sync_selection()
         else:
-            # Clear selection first: the refresh would otherwise restore the old row index,
-            # which now points at a different port
-            self._clear_selection_highlighting()
-            self.selected_port = None
+            self.port_tree.clear_selection()
+        self._sync_selection()  # the panel and the count follow the remaining selection before the refill
         self.refresh()
         self._hide_release_confirm()
-        if in_tree:
-            self._sync_selection()
-        else:
-            self._set_action_buttons(False)
+        self._sync_selection()
         # Trigger main window refresh if callback is available
         if self.on_port_released:
             self.on_port_released()
@@ -2811,8 +1701,7 @@ class PortListView(ctk.CTkFrame):
     def _on_filter_change(self, *args):
         """Handle filter change."""
         self._apply_filters()
-        if self._tree_is_shown():  # so the arrow keys reach the table after a filter is picked
-            self.port_tree.tree.focus_set()
+        self.port_tree.tree.focus_set()  # so the arrow keys reach the table after a filter is picked
 
     def _clear_filters(self):
         """Clear all filters."""
@@ -2876,31 +1765,13 @@ class PortListView(ctk.CTkFrame):
         self.owner_filter_var.set(OWNER_FILTERS[0])
         self._apply_filters()
 
-        if self._tree_is_shown():
-            match = next((port for port in self.filtered_ports
-                          if port.get("port") == port_num and port.get("pid") == pid), None)
-            if match is not None:
-                key = self._port_key(match)
-                self.port_tree.select_where(lambda port: self._port_key(port) == key)
-                self._sync_selection()
-                self.port_tree.show_selection()
-            return
-
-        for i, port in enumerate(self.filtered_ports):
-            if port.get("port") == port_num and port.get("pid") == pid:
-                self._clear_selection_highlighting()
-                self.selected_indices = {i}
-                self.last_selected_index = i
-
-                if i in self.row_frames:
-                    self.row_frames[i].configure(fg_color="#2196F3")
-
-                self._update_selected_ports_list()
-                self._update_selection_count()
-                self.selected_port = port
-                self.selected_row_frame = self.row_frames.get(i)
-                self._set_action_buttons(True)
-                break
+        match = next((port for port in self.filtered_ports
+                      if port.get("port") == port_num and port.get("pid") == pid), None)
+        if match is not None:
+            key = self._port_key(match)
+            self.port_tree.select_where(lambda port: self._port_key(port) == key)
+            self._sync_selection()
+            self.port_tree.show_selection()
 
     def _on_search_resize_enter(self, event):
         """Handle mouse entering search resize handle."""
