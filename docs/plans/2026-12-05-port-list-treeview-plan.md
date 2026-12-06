@@ -247,3 +247,13 @@ Additions the reviewer asked for:
 The window checks in the plan are the acceptance test, as before.
 
 The flag (USE_TREEVIEW) is removed in 1d.
+
+Decided change (1c order), recorded after the reviewer's review of 7a271a8:
+- 1c-1 (commit 7a271a8, fix 195a0df): the flat view uses the Treeview, but the flag stays False. Reason: with the flag
+  True, Ctrl+A, the right-click menu, select by process, select_port (dashboard Resolve), the row menu's filter and the
+  group select would still use the old row widgets and break. The flag is switched on only in 1c-2, after all of them
+  use the Treeview.
+- Release in the flat Treeview view follows design section 3a: only the released ports leave the selection before the
+  refill; the rest stay selected. The grid keeps its old clear-all behaviour until 1d.
+- Known difference, open, to close before 1d (risk 4): the Treeview clips long text without "…", and the Owner text is
+  not re-cut to the column width yet. Not blocking for 1c-1.
