@@ -36,6 +36,7 @@ USE_TREEVIEW = True
 
 # Fill of the Release button when no port is selected (light, dark)
 ACTION_DISABLED_COLOR = ("gray70", "gray30")
+ACTION_DISABLED_TEXT = ("gray35", "gray65")  # label of the same buttons, readable on that fill
 
 if TYPE_CHECKING:
     from ..services.port_scanner import PortScanner
@@ -512,6 +513,7 @@ class PortListView(ctk.CTkFrame):
             text="Release Port",
             command=self._on_release_click,
             state="disabled",
+            text_color_disabled=ACTION_DISABLED_TEXT,
         )
         self.release_btn.pack(fill="x", padx=14, pady=(0, 6))
 
@@ -524,6 +526,7 @@ class PortListView(ctk.CTkFrame):
             state="disabled",
             fg_color="transparent",
             border_width=1,
+            text_color_disabled=ACTION_DISABLED_TEXT,
         )
         self.more_btn.pack(fill="x", padx=14, pady=(0, 14))
         self._set_action_buttons(False)  # nothing selected yet: Release looks off, not like a button
