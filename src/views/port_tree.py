@@ -43,6 +43,7 @@ SORT_COLUMN: Dict[str, Optional[str]] = {
 COLUMN_KEYS = tuple(key for key, _, _ in COLUMNS)
 
 CELL_PADDING = 12  # pixels kept free in each cell, so the text does not touch the divider
+FIT_CACHE_LIMIT = 20000  # cut texts kept in memory; cleared when this many are stored
 
 _ARROWS = {True: " ▲", False: " ▼"}
 
@@ -70,6 +71,8 @@ class PortTree(ttk.Frame):
 
         self.tree.bind("<ButtonRelease-1>", self._on_release, add="+")  # a column may have been dragged
         self._widths = self._current_widths()
+        self._font = tkfont.nametofont("TkDefaultFont")
+        self._fit_cache: dict = {}
         self._rows: List[TreeRow] = []
         self._favorites = frozenset()
         self._sort_key: Optional[str] = None
@@ -118,9 +121,15 @@ class PortTree(ttk.Frame):
                         tags=(risk_tag(row.risk),))
 
     def _cell_text(self, key: str, text: str) -> str:
-        """The text as it fits its column now: cut with "…" when the column is too narrow for it."""
+        """The text as it fits its column now: cut with "…" when the column is too narrow for it.
+        Each distinct text is measured once per column width (measuring is the slow part of a refill)."""
         room = self.tree.column(key, option="width") - CELL_PADDING
-        return fit_text(text, room, tkfont.nametofont("TkDefaultFont").measure)
+        cache_key = (key, room, text)
+        if cache_key not in self._fit_cache:
+            if len(self._fit_cache) > FIT_CACHE_LIMIT:
+                self._fit_cache.clear()
+            self._fit_cache[cache_key] = fit_text(text, room, self._font.measure)
+        return self._fit_cache[cache_key]
 
     def _current_widths(self) -> tuple:
         return tuple(self.tree.column(key, option="width") for key, _, _ in COLUMNS)
