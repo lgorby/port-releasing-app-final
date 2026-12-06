@@ -208,7 +208,7 @@ is 0dc1b8f. 1c waits for the user's answer on the favourite star colour.
 
 Decided facts (checked in the code at 0dc1b8f):
 - Descending sort: the old grid reverses its whole sort key (favourite flag and column), so favourites go LAST when
-  sorting descending. The Treeview table does the same; test_descending_sort_puts_favourites_last_like_the_old_grid
+  sorting descending. The Treeview table does the same; test_descending_sort_keeps_current_order_pending_user_decision
   pins it. The old _sort_ports docstring says "favourites always at the top", which the code does not do in
   descending order. Not changed in 1c.
 - Favourite star colour: a Treeview colours a whole row with one tag, so the star cannot have its own colour. Until
