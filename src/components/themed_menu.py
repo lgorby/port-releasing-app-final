@@ -33,7 +33,7 @@ MENU_COLORS = {
 
 
 
-def _round_corners(window: tk.Toplevel, radius: int) -> None:
+def _round_corners(window: tk.Toplevel, radius: int, width: int, height: int) -> None:
     """Clip a Windows window to a rounded rectangle, so its corners are round. Does nothing elsewhere."""
     if sys.platform != "win32":
         return
@@ -42,7 +42,6 @@ def _round_corners(window: tk.Toplevel, radius: int) -> None:
         user32 = ctypes.windll.user32
         gdi32 = ctypes.windll.gdi32
         hwnd = user32.GetParent(window.winfo_id()) or window.winfo_id()
-        width, height = window.winfo_width(), window.winfo_height()
         region = gdi32.CreateRoundRectRgn(0, 0, width + 1, height + 1, radius * 2, radius * 2)
         user32.SetWindowRgn(hwnd, region, True)
     except Exception:
@@ -55,6 +54,7 @@ class RoundedMenu:
     tk_popup and grab_release. It closes when an item is picked, on Escape, or when the focus leaves it."""
 
     CORNER = 10  # corner radius in pixels
+    MIN_WIDTH = 200  # a short menu (such as More... with one item) is still this wide, like the row menu
 
     def __init__(self, parent):
         self._parent = parent
@@ -82,7 +82,7 @@ class RoundedMenu:
         top.configure(bg=colors["bg"])
         panel = ctk.CTkFrame(top, fg_color=colors["bg"], corner_radius=self.CORNER,
                              border_width=1, border_color=colors["line"])
-        panel.pack(padx=2, pady=2)
+        panel.pack(padx=2, pady=2, fill="both", expand=True)
         items = [entry for entry in self._entries if entry is not None]
         self._colors = colors
         self._buttons = []
@@ -106,9 +106,11 @@ class RoundedMenu:
             )
             button.pack(fill="x", padx=4, pady=0)
             self._buttons.append((button, enabled, command))
-        top.geometry(f"+{int(x)}+{int(y)}")
         top.update_idletasks()
-        _round_corners(top, self.CORNER)
+        width = max(self.MIN_WIDTH, top.winfo_reqwidth())
+        height = top.winfo_reqheight()
+        top.geometry(f"{width}x{height}+{int(x)}+{int(y)}")
+        _round_corners(top, self.CORNER, width, height)
         top.deiconify()
         top.bind("<Escape>", lambda _e: self._close())
         top.bind("<Up>", lambda _e: self._move(-1))
