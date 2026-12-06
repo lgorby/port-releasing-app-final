@@ -469,6 +469,7 @@ class PortListView(ctk.CTkFrame):
             state="disabled",
             fg_color="transparent",
             border_width=1,
+            text_color=("gray10", "gray90"),  # readable in light and dark mode
             text_color_disabled=ACTION_DISABLED_TEXT,
         )
         self.more_btn.pack(fill="x", padx=14, pady=(0, 14))

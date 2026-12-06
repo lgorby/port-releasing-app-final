@@ -55,6 +55,12 @@ class CLIPanel(ctk.CTkFrame):
 
         self._setup_ui()
         self._apply_collapsed()
+        # Re-colour the commands when the app switches between light and dark
+        ctk.AppearanceModeTracker.add(self._on_appearance_change, self)
+
+    def _on_appearance_change(self, *_args):
+        """The app switched theme: redraw the commands in that theme's colours."""
+        self.refresh_colors()
 
     def _setup_ui(self):
         """Set up the CLI panel UI."""
