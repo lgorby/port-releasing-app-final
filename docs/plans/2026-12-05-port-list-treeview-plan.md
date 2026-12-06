@@ -200,3 +200,49 @@ Unit tests (pure parts, `tests/`):
    keep the scroll** (already accepted; shrinking would cut the Owner text).
 3. Move the "More" menu out of the table into the side panel and right-click menu? **Recommendation: yes** (a Treeview
    cell cannot hold a button).
+
+## Step 1c plan (for review; no code until the reviewer confirms)
+
+Status: 1a (1a4335c) and 1b (16ea8af) approved. The age sort fix is ebd4e94 (approved). The descending-order test
+is 0dc1b8f. 1c waits for the user's answer on the favourite star colour.
+
+Decided facts (checked in the code at 0dc1b8f):
+- Descending sort: the old grid reverses its whole sort key (favourite flag and column), so favourites go LAST when
+  sorting descending. The Treeview table does the same; test_descending_sort_puts_favourites_last_like_the_old_grid
+  pins it. The old _sort_ports docstring says "favourites always at the top", which the code does not do in
+  descending order. Not changed in 1c.
+- Favourite star colour: a Treeview colours a whole row with one tag, so the star cannot have its own colour. Until
+  the user answers, the star has no colour of its own and shows in the row's risk colour. Design doc section 4 is not
+  changed yet.
+
+Scope: the 135 lines in 27 functions listed to the reviewer (src/views/port_list.py at 16ea8af), grouped by function.
+The grouped view (_update_grouped_list, _create_grouped_port_row, _select_group) is NOT changed in 1c.
+
+Additions the reviewer asked for:
+
+1. Release complete. After a release, the released port's key (port, protocol, pid) is removed from the stored
+   selection before the refill, and the side panel shows nothing or the correct remaining port.
+   Tests (to be written in 1c):
+   - test_release_removes_released_port_from_selection_before_refill
+   - test_side_panel_after_release_shows_remaining_port_or_nothing
+
+2. Grouped view. The flag changes the flat view only. In the grouped view the old grid code runs unchanged, and the
+   Treeview is hidden (grid_remove) while the grouped view is shown. Clicking a group header with the flag on goes
+   through the old _select_group. Guarantee: the view-mode switch decides which table is shown and which selection
+   code runs; _sync_selection reads only the Treeview in the flat view and the old state in the grouped view.
+   Tests (to be written in 1c):
+   - test_grouped_view_with_flag_on_still_uses_the_old_grid
+   - test_clicking_group_header_with_flag_on_selects_as_before
+
+3. Callers of select_port and the filters (all found in src/app.py and src/views/port_list.py):
+   - src/app.py:231, _navigate_to_resolve: called by the dashboard's "Needs a look" Resolve button (on_resolve_click,
+     app.py:151) -> select_port(port, pid). Test: test_resolve_from_dashboard_selects_the_port (new).
+   - src/app.py:220, show_port_list(filter_risk=...): called by the dashboard's risk cards -> _filter_by_risk_level.
+     Test: test_dashboard_risk_card_filters_table (new).
+   - src/views/port_list.py:2030, the row menu "Filter by '<process>'" -> _filter_by_process. Test:
+     test_row_menu_filter_by_process_filters_table (new).
+   No existing test covers these three callers (checked: no test file names them).
+
+The window checks in the plan are the acceptance test, as before.
+
+The flag (USE_TREEVIEW) is removed in 1d.
