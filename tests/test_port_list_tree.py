@@ -245,3 +245,15 @@ def test_narrow_column_cuts_text_with_an_ellipsis_and_keeps_the_selection(view):
     view.port_tree.set_column_width("process", 130)
     view.port_tree.refit()
     assert view.port_tree.tree.item(view.port_tree.tree.get_children()[0], "values")[3] == "sshd.exe"
+
+
+def test_release_looks_off_when_nothing_is_selected(view):
+    from src.views.port_list import ACTION_DISABLED_COLOR
+
+    view.port_tree.clear_selection()
+    view._sync_selection()
+    assert view.release_btn.cget("state") == "disabled"
+    assert view.release_btn.cget("fg_color") == ACTION_DISABLED_COLOR
+    _select_port(view, 22)
+    assert view.release_btn.cget("state") == "normal"
+    assert view.release_btn.cget("fg_color") != ACTION_DISABLED_COLOR

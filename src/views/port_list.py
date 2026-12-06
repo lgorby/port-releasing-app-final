@@ -34,6 +34,9 @@ from ..services.release_wording import (
 # Step 1c switched this on; step 1d removes this flag.
 USE_TREEVIEW = True
 
+# Fill of the Release button when no port is selected (light, dark)
+ACTION_DISABLED_COLOR = ("gray70", "gray30")
+
 if TYPE_CHECKING:
     from ..services.port_scanner import PortScanner
     from ..services.classifier import PortClassifier
@@ -523,6 +526,7 @@ class PortListView(ctk.CTkFrame):
             border_width=1,
         )
         self.more_btn.pack(fill="x", padx=14, pady=(0, 14))
+        self._set_action_buttons(False)  # nothing selected yet: Release looks off, not like a button
         self._update_detail_panel()
 
     def _show_more_menu(self):
@@ -1065,15 +1069,13 @@ class PortListView(ctk.CTkFrame):
 
         # Update button states based on restored selection
         if self.selected_indices:
-            self.release_btn.configure(state="normal")
-            self.more_btn.configure(state="normal")
+            self._set_action_buttons(True)
             if self.selected_ports_list:
                 self.selected_port = self.selected_ports_list[0]
                 first_selected_idx = min(self.selected_indices)
                 self.selected_row_frame = self.row_frames.get(first_selected_idx)
         else:
-            self.release_btn.configure(state="disabled")
-            self.more_btn.configure(state="disabled")
+            self._set_action_buttons(False)
             self.selected_port = None
 
         self._update_selection_count()
@@ -1825,14 +1827,12 @@ class PortListView(ctk.CTkFrame):
 
         # Update button states based on selection
         if self.selected_indices:
-            self.release_btn.configure(state="normal")
-            self.more_btn.configure(state="normal")
+            self._set_action_buttons(True)
             # For backwards compatibility, set selected_port to first selected
             self.selected_port = self.selected_ports_list[0] if self.selected_ports_list else None
             self.selected_row_frame = row_frame
         else:
-            self.release_btn.configure(state="disabled")
-            self.more_btn.configure(state="disabled")
+            self._set_action_buttons(False)
             self.selected_port = None
             self.selected_row_frame = None
 
@@ -1969,9 +1969,7 @@ class PortListView(ctk.CTkFrame):
                                  if self._port_key(port) in index_by_key}
         self.selected_ports_list = list(ports)
         self.last_selected_index = max(self.selected_indices) if self.selected_indices else None
-        state = "normal" if ports else "disabled"
-        self.release_btn.configure(state=state)
-        self.more_btn.configure(state=state)
+        self._set_action_buttons(bool(ports))
         self.selected_port = ports[0] if ports else None  # the setter refreshes the side panel
         self._update_selection_count()
 
@@ -2026,8 +2024,7 @@ class PortListView(ctk.CTkFrame):
         self._update_selected_ports_list()
 
         # Update button states
-        self.release_btn.configure(state="normal")
-        self.more_btn.configure(state="normal")
+        self._set_action_buttons(True)
 
         # Set selected_port to first selected for backwards compatibility
         if self.selected_ports_list:
@@ -2246,8 +2243,7 @@ class PortListView(ctk.CTkFrame):
 
         # Update button states
         if self.selected_indices:
-            self.release_btn.configure(state="normal")
-            self.more_btn.configure(state="normal")
+            self._set_action_buttons(True)
             if self.selected_ports_list:
                 self.selected_port = self.selected_ports_list[0]
 
@@ -2274,8 +2270,7 @@ class PortListView(ctk.CTkFrame):
 
         # Update button states
         if not self.selected_indices:
-            self.release_btn.configure(state="disabled")
-            self.more_btn.configure(state="disabled")
+            self._set_action_buttons(False)
             self.selected_port = None
         elif self.selected_ports_list:
             self.selected_port = self.selected_ports_list[0]
@@ -2291,8 +2286,7 @@ class PortListView(ctk.CTkFrame):
         self.selected_ports_list = []
         self.selected_port = None
         self.selected_row_frame = None
-        self.release_btn.configure(state="disabled")
-        self.more_btn.configure(state="disabled")
+        self._set_action_buttons(False)
         self._update_selection_count()
 
     def _on_select_process(self, event=None):
@@ -2458,8 +2452,7 @@ class PortListView(ctk.CTkFrame):
 
         # Update button states
         if self.selected_indices:
-            self.release_btn.configure(state="normal")
-            self.more_btn.configure(state="normal")
+            self._set_action_buttons(True)
             if self.selected_ports_list:
                 self.selected_port = self.selected_ports_list[0]
 
@@ -2493,6 +2486,15 @@ class PortListView(ctk.CTkFrame):
         self.confirm_text.configure(text="\n".join(lines))
         self.confirm_release_btn.configure(text=button)
         self.confirm_frame.pack(fill="x", padx=14, pady=(0, 8), before=self.release_btn)
+
+    def _set_action_buttons(self, enabled: bool):
+        """Release and More on or off together. Off, Release is grey, so it does not look clickable."""
+        if enabled:
+            self.release_btn.configure(state="normal", fg_color=ctk.ThemeManager.theme["CTkButton"]["fg_color"])
+            self.more_btn.configure(state="normal")
+        else:
+            self.release_btn.configure(state="disabled", fg_color=ACTION_DISABLED_COLOR)
+            self.more_btn.configure(state="disabled")
 
     def _hide_release_confirm(self):
         """Hide the inline confirm card (cancel, selection change, or Force Kill)."""
@@ -2599,8 +2601,7 @@ class PortListView(ctk.CTkFrame):
                 self.row_frames[idx].configure(fg_color="#2196F3")
         self._update_selected_ports_list()
         self._update_selection_count()
-        self.release_btn.configure(state="normal")
-        self.more_btn.configure(state="normal")
+        self._set_action_buttons(True)
         self.selected_port = self.selected_ports_list[0]
 
     def _finish_single_release(self, port: Dict[str, Any], state: str, message: str, commands_tried: List[str]):
@@ -2712,8 +2713,7 @@ class PortListView(ctk.CTkFrame):
         if in_tree:
             self._sync_selection()
         else:
-            self.release_btn.configure(state="disabled")
-            self.more_btn.configure(state="disabled")
+            self._set_action_buttons(False)
         # Trigger main window refresh if callback is available
         if self.on_port_released:
             self.on_port_released()
@@ -2900,8 +2900,7 @@ class PortListView(ctk.CTkFrame):
                 self._update_selection_count()
                 self.selected_port = port
                 self.selected_row_frame = self.row_frames.get(i)
-                self.release_btn.configure(state="normal")
-                self.more_btn.configure(state="normal")
+                self._set_action_buttons(True)
                 break
 
     def _on_search_resize_enter(self, event):
