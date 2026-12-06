@@ -92,6 +92,10 @@ Decisions (recommendations; see section 6):
 
 ## 4. Colours and theme
 
+- **Favourite star colour (decided 2026-12-05 by the user, option 1):** a plain star. It has no colour of its own and
+  takes its row's risk colour. No gold star. Reason: a Treeview gives each row one tag and so one text colour; a single
+  cell cannot be coloured differently from its row.
+
 - Risk colour: one tag per row (`safe`, `caution`, `critical`); the tag sets the text colour. Group rows have a tag for
   their aggregate risk and a background tag.
 - Selection highlight: the Treeview's own selection colour, set through the ttk style map. The old `#2196F3` row fill

@@ -137,7 +137,7 @@ Theme
   `clam` lets us colour headings, scrollbars, rows and selection in both modes; `vista` ignores those colours.
   The one expected dark-mode limit: `clam`'s flat look will not match the Windows style exactly; to be confirmed in the
   dark-mode screenshot.
-- Favourite star: a text column `★`/`☆` in the star column, coloured by a `star` tag.
+- Favourite star: a text column `★`/`☆` in the star column. DECIDED by the user (b, option 1): no colour of its own; it takes its row's risk colour (one tag per row in a Treeview).
 - A row's text colour comes from its risk tag only; the selection colour overrides it, as Treeview does.
 
 ## Risks
@@ -213,9 +213,8 @@ Decided facts (checked in the code at 0dc1b8f):
   `tests/test_port_rows.py` (both directions, no column, age, risk) and `tests/test_port_tree.py`. The old grid
   (flag off, the grouped view) still has its previous behaviour until it is removed in 1d; its code is not changed in
   this commit.
-- Favourite star colour: a Treeview colours a whole row with one tag, so the star cannot have its own colour. Until
-  the user answers, the star has no colour of its own and shows in the row's risk colour. Design doc section 4 is not
-  changed yet.
+- (b) DECIDED by the user (option 1): a plain star that takes the row's risk colour. No gold star. Reason: one tag and
+  one colour per row in a Treeview. Design doc section 4 records it.
 
 Scope: the 135 lines in 27 functions listed to the reviewer (src/views/port_list.py at 16ea8af), grouped by function.
 The grouped view (_update_grouped_list, _create_grouped_port_row, _select_group) is NOT changed in 1c.
