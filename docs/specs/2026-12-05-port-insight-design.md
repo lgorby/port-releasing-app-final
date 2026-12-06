@@ -174,7 +174,7 @@ number is in the dynamic range.
 
 ## 10. Decisions made during tasks 1-2 (recorded 2026-12-05)
 
-Points 1 and 2 were confirmed by the user on 2026-12-05 (PORT REVIEWER session asked the user directly).
+Points 1 and 2: confirmed by the user in the review session on 2026-12-05, with the two answers as given ("Drop 'DHCP'"; the svchost line stays in the panel).
 
 1. **Wording (user's answer: "Drop 'DHCP'").** The networking line no longer says DHCP. Ports 53 and 137-139 are not DHCP
    ports. The line now reads: "Ports 53, 67, 68 and 137–139 are used by Windows networking. Leave them alone."
