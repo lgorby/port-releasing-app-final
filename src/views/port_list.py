@@ -2,10 +2,13 @@
 Port List View - Displays detailed list of all active ports.
 """
 
+import time
+
 import customtkinter as ctk
 from typing import TYPE_CHECKING, Callable, Optional, List, Dict, Any
 
 from ..components.themed_menu import make_menu
+from ..services.port_rows import build_row
 from ..services.owner_resolver import (
     OWNER_FILTERS,
     OWNER_SERVICE,
@@ -16,6 +19,7 @@ from ..services.owner_resolver import (
 )
 from ..services.filter_rules import SECONDARY_FILTER_DEFAULTS, count_set_secondary_filters
 from ..services.dynamic_ports import get_dynamic_ranges, is_dynamic_port
+from .port_tree import PortTree
 from ..services.port_insight import insight_lines
 from ..services.release_groups import group_targets_by_pid, indices_of_ports
 from ..services.release_wording import (
@@ -99,6 +103,7 @@ class PortListView(ctk.CTkFrame):
         self.filtered_ports: List[Dict[str, Any]] = []
         self.selected_row_frame: Optional[ctk.CTkFrame] = None
         self.row_frames: Dict[int, ctk.CTkFrame] = {}  # Map port index to frame
+        self.port_tree: Optional[PortTree] = None  # The Treeview table (USE_TREEVIEW); made in _setup_ui
 
         # Multi-selection support
         self.selected_indices: set = set()  # Set of selected row indices
@@ -402,6 +407,13 @@ class PortListView(ctk.CTkFrame):
         self.list_frame = ctk.CTkScrollableFrame(self)
         self.list_frame.grid(row=2, column=0, sticky="nsew", padx=10, pady=5)
         self.list_frame.grid_columnconfigure(0, weight=1)
+
+        # Treeview table (step 1c): same place as the list; shown only for the flat view when USE_TREEVIEW is on
+        if USE_TREEVIEW:
+            self.port_tree = PortTree(self)
+            self.port_tree.grid(row=2, column=0, sticky="nsew", padx=10, pady=5)
+            self.port_tree.grid_remove()
+            self.port_tree.tree.bind("<<TreeviewSelect>>", self._on_tree_select)
 
         # Empty state label
         self.empty_label = ctk.CTkLabel(
@@ -1001,6 +1013,10 @@ class PortListView(ctk.CTkFrame):
                 key = (port.get("port"), port.get("pid"), port.get("protocol"))
                 selected_port_keys.add(key)
 
+        # The Treeview shows the flat view only, and only when there are ports (no ports: the old empty label)
+        tree_mode = self.port_tree is not None and not self.is_grouped_view and bool(self.filtered_ports)
+        self._show_tree(tree_mode)
+
         # Clear existing rows
         for widget in self.list_frame.winfo_children():
             widget.destroy()
@@ -1025,6 +1041,8 @@ class PortListView(ctk.CTkFrame):
             # Build and display grouped view
             self._build_process_groups()
             self._update_grouped_list(selected_port_keys)
+        elif tree_mode:
+            self._update_tree_list(selected_port_keys)
         else:
             # Display flat view
             self._update_flat_list(selected_port_keys)
@@ -1816,10 +1834,85 @@ class PortListView(ctk.CTkFrame):
 
     def _clear_selection_highlighting(self):
         """Clear visual highlighting from all selected rows."""
+        if self.port_tree is not None:
+            self.port_tree.clear_selection()
         for idx in self.selected_indices:
             if idx in self.row_frames:
                 self.row_frames[idx].configure(fg_color="transparent")
         self.selected_indices = set()
+
+    # --- Treeview table (flat view, USE_TREEVIEW) -----------------------------
+
+    @staticmethod
+    def _port_key(port: Dict[str, Any]) -> tuple:
+        """The unique identifier of a port row: (port, pid, protocol)."""
+        return (port.get("port"), port.get("pid"), port.get("protocol"))
+
+    def _show_tree(self, show: bool):
+        """Show the Treeview (flat view) or the old list and headers (grouped view, no ports, or flag off)."""
+        if self.port_tree is None:
+            return
+        if show:
+            self.headers_frame.grid_remove()
+            self.list_frame.grid_remove()
+            self.port_tree.grid()
+        else:
+            self.port_tree.grid_remove()
+            self.headers_frame.grid()
+            self.list_frame.grid()
+
+    def _tree_row(self, port: Dict[str, Any]):
+        """One table row: the same inputs the old row builder used, turned into cell texts."""
+        risk = self.classifier.classify(port)
+        suspicious = self.classifier.get_recommendation(port).get("suspicious", False)
+        conflict = None
+        if self.classifier.has_conflict(port):
+            conflict = "conflict"
+        elif self.classifier.has_socket_issue(port):
+            conflict = "time_wait"
+        cve_id = None
+        if self.vulnerability_db:
+            info = self.vulnerability_db.get_vulnerability_summary(port)
+            if info is not None:
+                cve_id = info.get("most_severe", {}).get("cve_id", "CVE")
+        category = self.custom_categories.get_primary_category(port) if self.custom_categories else None
+        is_favorite = bool(self.favorites_service and self.favorites_service.is_favorite(port.get("port", 0)))
+        return build_row(
+            port,
+            risk=risk,
+            owner_text=owner_column_text(port.get("owner")),
+            is_favorite=is_favorite,
+            now=time.time(),
+            category_name=category.name if category else None,
+            cve_id=cve_id,
+            conflict=conflict,
+            suspicious=suspicious,
+        )
+
+    def _update_tree_list(self, selected_port_keys: set):
+        """Fill the Treeview with the filtered ports and restore the selection by (port, pid, protocol)."""
+        favorites = self.favorites_service.get_favorite_port_numbers() if self.favorites_service else frozenset()
+        self.port_tree.fill([self._tree_row(port) for port in self.filtered_ports], favorites=favorites)
+        self.port_tree.select_where(lambda port: self._port_key(port) in selected_port_keys)
+        self._sync_selection()
+
+    def _on_tree_select(self, event=None):
+        """The Treeview's selection changed (click, Ctrl or Shift click, arrow keys)."""
+        self._sync_selection()
+
+    def _sync_selection(self):
+        """The one place that copies the Treeview's selection into the side panel, the count and the Release targets."""
+        ports = self.port_tree.selected_ports()
+        index_by_key = {self._port_key(port): index for index, port in enumerate(self.filtered_ports)}
+        self.selected_indices = {index_by_key[self._port_key(port)] for port in ports
+                                 if self._port_key(port) in index_by_key}
+        self.selected_ports_list = list(ports)
+        self.last_selected_index = max(self.selected_indices) if self.selected_indices else None
+        state = "normal" if ports else "disabled"
+        self.release_btn.configure(state=state)
+        self.more_btn.configure(state=state)
+        self.selected_port = ports[0] if ports else None  # the setter refreshes the side panel
+        self._update_selection_count()
 
     def scroll_row_into_view(self, row_frame):
         """Scroll the list just enough that the given row is fully visible."""

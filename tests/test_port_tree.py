@@ -13,20 +13,12 @@ from src.views.port_tree import COLUMNS, PortTree
 NOW = 1_000_000.0
 
 
-@pytest.fixture(scope="module")
-def root():
-    # One hidden window for the whole module: creating many Tk windows in one process is fragile on Windows.
-    window = tk.Tk()
-    window.withdraw()
-    yield window
-    window.destroy()
-
-
-@pytest.fixture(autouse=True)
-def _clear_children(root):
-    yield
-    for child in list(root.winfo_children()):
-        child.destroy()
+@pytest.fixture
+def root(tk_root):
+    """A fresh frame inside the shared hidden window, removed after each test."""
+    frame = tk.Frame(tk_root)
+    yield frame
+    frame.destroy()
 
 
 def _port(number, protocol="TCP", process="app.exe", pid=100, create=NOW - 3600, favorite=False, **extra):
@@ -191,4 +183,20 @@ def test_selection_follows_the_sorted_order(root):
 def test_nothing_selected_gives_empty_list(root):
     table = PortTree(root)
     table.fill([_row(_port(22))])
+    assert table.selected_ports() == []
+
+
+def test_select_where_selects_only_matching_ports(root):
+    table = PortTree(root)
+    table.fill([_row(_port(22, pid=1)), _row(_port(80, pid=2)), _row(_port(443, pid=3))])
+    count = table.select_where(lambda port: port["pid"] in (1, 3))
+    assert count == 2
+    assert [p["port"] for p in table.selected_ports()] == [22, 443]
+
+
+def test_clear_selection_empties_the_selection(root):
+    table = PortTree(root)
+    table.fill([_row(_port(22)), _row(_port(80))])
+    table.select_where(lambda port: True)
+    table.clear_selection()
     assert table.selected_ports() == []

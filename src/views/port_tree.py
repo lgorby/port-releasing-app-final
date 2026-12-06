@@ -117,5 +117,14 @@ class PortTree(ttk.Frame):
         """The port dicts of the selected rows, in the order shown."""
         return [self._rows[int(iid)].port for iid in self.tree.selection()]
 
+    def select_where(self, predicate) -> int:
+        """Select exactly the rows whose port matches predicate. Returns how many were selected."""
+        items = [str(index) for index, row in enumerate(self._rows) if predicate(row.port)]
+        self.tree.selection_set(items)
+        return len(items)
+
+    def clear_selection(self) -> None:
+        self.tree.selection_set([])
+
     def set_column_width(self, key: str, width: int) -> None:
         self.tree.column(key, width=width)
