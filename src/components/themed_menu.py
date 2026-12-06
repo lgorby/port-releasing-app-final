@@ -190,7 +190,8 @@ def popup_menu(parent, entries, x: int, y: int) -> None:
     entries: one item per entry, in order.
       (label, command)         a normal item
       (label, command, False)  an item shown greyed out, which cannot be picked
-      None                     a line between groups of items
+      None                     a separator: the rounded menu draws a line between every item,
+                               so this is kept only to show the groups in the code
     """
     menu = make_menu(parent)
     for entry in entries:

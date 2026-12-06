@@ -87,3 +87,26 @@ def test_popup_menu_turns_entries_into_items_lines_and_disabled_items(tk_root, m
         ("popup", 5, 6),
         ("release",),
     ]
+
+
+def _click(button):
+    """A click on a menu button: runs the handler that CustomTkinter binds to a mouse press on the button."""
+    button._clicked()
+
+
+def test_a_greyed_out_item_does_not_run_when_clicked(tk_root):
+    calls = []
+    menu = make_menu(tk_root)
+    menu.add_command(label="Off", command=lambda: calls.append("off"), state="disabled")
+    menu.add_command(label="On", command=lambda: calls.append("on"))
+    menu.tk_popup(10, 10)
+    _click(menu._buttons[0][0])
+    assert calls == []  # the greyed-out item did nothing
+    menu._close()
+
+    # Sanity check: the same kind of click runs an enabled item, so the test above can fail
+    menu = make_menu(tk_root)
+    menu.add_command(label="On", command=lambda: calls.append("on"))
+    menu.tk_popup(10, 10)
+    _click(menu._buttons[0][0])
+    assert calls == ["on"]
