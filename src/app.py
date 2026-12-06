@@ -7,7 +7,7 @@ from typing import Optional
 
 from .views.dashboard import DashboardView
 from .views.port_list import PortListView
-from .components.cli_panel import CLIPanel
+from .components.cli_panel import COLLAPSED_WIDTH, CLIPanel
 from .components.navbar import NavigationBar
 from .components.dialogs import ResizableDivider
 from .services.port_scanner import PortScanner
@@ -113,17 +113,29 @@ class PortManagerApp:
         self.divider.grid(row=0, column=1, sticky="ns", padx=0, pady=0)
 
         # Create CLI panel
+        # The panel starts collapsed: only its arrow shows, and the divider beside it is hidden
         self.cli_panel = CLIPanel(
             self.main_container,
-            width=self.cli_panel_width,
+            width=COLLAPSED_WIDTH,
             on_copy=self._on_command_copy,
             on_clear=self._clear_history,
+            on_collapse_change=self._on_cli_collapse_change,
         )
         self.cli_panel.grid(row=0, column=2, sticky="ns", padx=(0, 0), pady=0)
+        self.divider.grid_remove()
 
         # Initialize views (lazy loading)
         self.dashboard_view: Optional[DashboardView] = None
         self.port_list_view: Optional[PortListView] = None
+
+    def _on_cli_collapse_change(self, collapsed: bool):
+        """Narrow the panel to its arrow, or open it again at the width the user chose."""
+        if collapsed:
+            self.divider.grid_remove()
+            self.cli_panel.update_width(COLLAPSED_WIDTH)
+        else:
+            self.divider.grid()
+            self.cli_panel.update_width(self.cli_panel_width)
 
     def _on_cli_panel_resize(self, new_width: int):
         """Handle CLI panel resize event."""

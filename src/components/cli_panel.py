@@ -8,8 +8,11 @@ from typing import Callable, Optional, List, Tuple
 import re
 
 
+COLLAPSED_WIDTH = 40  # the panel's width when collapsed: just the arrow button
+
+
 class CLIPanel(ctk.CTkFrame):
-    """Side panel showing CLI commands and history with syntax highlighting."""
+    """Side panel showing CLI commands and history with syntax highlighting. Collapsed by default."""
 
     # Syntax highlighting colors (for both light and dark mode)
     COLORS = {
@@ -33,9 +36,11 @@ class CLIPanel(ctk.CTkFrame):
         width: int = 300,
         on_copy: Optional[Callable[[str], None]] = None,
         on_clear: Optional[Callable[[], None]] = None,
+        on_collapse_change: Optional[Callable[[bool], None]] = None,
+        collapsed: bool = True,
         **kwargs
     ):
-        """Initialize the CLI panel."""
+        """Initialize the CLI panel. collapsed=True (the default) shows only the arrow button."""
         super().__init__(parent, width=width, **kwargs)
         # Keep the width we were given: a long command must not widen the panel and squeeze the Port List
         self.grid_propagate(False)
@@ -43,10 +48,13 @@ class CLIPanel(ctk.CTkFrame):
         self.panel_width = width
         self.on_copy = on_copy
         self.on_clear = on_clear
+        self.on_collapse_change = on_collapse_change
+        self.collapsed = collapsed
         self.current_command: str = ""
         self.history: List[str] = []
 
         self._setup_ui()
+        self._apply_collapsed()
 
     def _setup_ui(self):
         """Set up the CLI panel UI."""
@@ -54,12 +62,21 @@ class CLIPanel(ctk.CTkFrame):
         self.grid_rowconfigure(3, weight=1)
 
         # Title
-        title = ctk.CTkLabel(
+        self.title_label = ctk.CTkLabel(
             self,
             text="CLI Commands",
             font=ctk.CTkFont(size=16, weight="bold"),
         )
-        title.grid(row=0, column=0, pady=10)
+        self.title_label.grid(row=0, column=0, pady=10)
+
+        # Arrow button: collapses or opens the panel. Sits beside the title (or alone when collapsed).
+        self.toggle_btn = ctk.CTkButton(
+            self,
+            text="",
+            command=self.toggle_collapsed,
+            width=28,
+            height=28,
+        )
 
         # Current command frame
         self.command_frame = ctk.CTkFrame(self)
@@ -111,6 +128,34 @@ class CLIPanel(ctk.CTkFrame):
             width=100,
         )
         self.clear_btn.grid(row=4, column=0, pady=10)
+
+        # Everything except the arrow button hides when the panel is collapsed
+        self._body_widgets = [self.title_label, self.command_frame, history_label,
+                              self.history_frame, self.clear_btn]
+
+    def toggle_collapsed(self):
+        """Collapse the panel, or open it again."""
+        self.set_collapsed(not self.collapsed)
+
+    def set_collapsed(self, collapsed: bool):
+        """Show or hide the panel's contents. The app narrows or restores the panel through on_collapse_change."""
+        self.collapsed = collapsed
+        self._apply_collapsed()
+        if self.on_collapse_change:
+            self.on_collapse_change(collapsed)
+
+    def _apply_collapsed(self):
+        """Lay out the panel for its current state: the arrow only, or the full panel."""
+        if self.collapsed:
+            for widget in self._body_widgets:
+                widget.grid_remove()
+            self.toggle_btn.grid(row=0, column=0, pady=10)
+            self.toggle_btn.configure(text="◀")  # the panel is on the right edge: ◀ opens it
+        else:
+            for widget in self._body_widgets:
+                widget.grid()
+            self.toggle_btn.grid(row=0, column=1, padx=(0, 10), pady=10, sticky="e")
+            self.toggle_btn.configure(text="▶")  # ▶ collapses it, back to the right edge
 
     def _get_theme_colors(self) -> dict:
         """Get colors based on current theme mode."""
