@@ -21,3 +21,11 @@ def test_commands_change_colour_when_the_theme_changes(tk_root):
     assert light != dark
     assert light[0] == CLIPanel.COLORS["light"]["command"]
     assert dark[0] == CLIPanel.COLORS["dark"]["command"]
+
+
+def test_destroyed_panel_is_not_called_on_theme_change(tk_root):
+    panel = CLIPanel(tk_root)
+    panel.destroy()
+    assert panel._on_appearance_change not in ctk.AppearanceModeTracker.callback_list
+    ctk.set_appearance_mode("dark")
+    ctk.set_appearance_mode("light")

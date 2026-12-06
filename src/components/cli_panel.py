@@ -62,6 +62,11 @@ class CLIPanel(ctk.CTkFrame):
         """The app switched theme: redraw the commands in that theme's colours."""
         self.refresh_colors()
 
+    def destroy(self):
+        """Stop listening for theme changes, then remove the panel."""
+        ctk.AppearanceModeTracker.remove(self._on_appearance_change)
+        super().destroy()
+
     def _setup_ui(self):
         """Set up the CLI panel UI."""
         self.grid_columnconfigure(0, weight=1)
