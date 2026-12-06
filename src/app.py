@@ -33,7 +33,7 @@ class PortManagerApp:
         # Create main window
         self.root = ctk.CTk()
         self.root.title("Port Manager")
-        self.root.geometry("1280x800")
+        self.root.geometry("1360x800")
         self.root.minsize(900, 600)
         # Largest size, also when maximised: a bigger window only adds empty space to the list
         self.root.maxsize(1465, 900)
