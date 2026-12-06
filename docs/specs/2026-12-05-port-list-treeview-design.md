@@ -1,8 +1,8 @@
 # Port list on a Treeview: design (Complex change, for approval)
 
-Status: DRAFT (revised after the reviewer's second round: selection mode, one update path, restore after refill). Not
-approved. The plan `docs/plans/2026-12-05-port-list-treeview-plan.md` may not be used until the user approves this
-design.
+Status: APPROVED by the user on 2026-12-05, with the recommended answers to the three questions in section 6 (Up and
+Down only; keep the sideways scroll; move More out of the table). Reviewer: review-ready draft at 97c6ecb, then approved.
+The plan `docs/plans/2026-12-05-port-list-treeview-plan.md` may now be used.
 
 Size: **Complex** (replaces the main table across every feature; design doc first, plan second, review after each step).
 
@@ -116,7 +116,7 @@ Decisions (recommendations; see section 6):
 7. Refresh and sort time must stay low with about 170 rows and with about 1000 rows (checks in the plan).
 8. The Treeview's own mouse behaviour may differ from the current custom handlers. The checklist is the acceptance test.
 
-## 6. Open questions (the user decides; each with a recommendation)
+## 6. Open questions (answered by the user on 2026-12-05: the recommended answer in each case)
 
 1. **Arrow keys.** Tk already moves the selection with Up and Down. Do you want anything beyond that (for example Left and
    Right to collapse and expand groups)?
