@@ -170,6 +170,11 @@ class WindowChrome:
         self.root.geometry(f"{width}x{height}+{work_area[0]}+{work_area[1]}")
         self.max_button.configure(text="❐")
 
+    def raise_grips(self):
+        """Put the resize edges above the app's widgets. Call after the window's widgets exist."""
+        for grip in self._grips:
+            grip.lift()
+
     def _start_drag(self, event):
         if self._restore_geometry:
             return  # a maximised window is not dragged

@@ -63,6 +63,8 @@ class PortManagerApp:
 
         # Setup UI
         self._setup_ui()
+        if self.window_chrome:
+            self.window_chrome.raise_grips()
 
         # Show the port list by default
         self.show_port_list()
