@@ -128,8 +128,8 @@ def sort_key(
     elif column == "_owner":
         secondary = owner_text_value.lower()
     elif column == "process_create_time":
-        # Longest running first when ascending: negative start time
-        secondary = -(port.get(column, 0) or 0)
+        # Earliest start time (longest running) first when ascending
+        secondary = port.get(column, 0) or 0
     elif column in ("port", "pid", "connection_count"):
         secondary = port.get(column, 0) or 0
     elif column:

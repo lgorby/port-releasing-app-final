@@ -161,14 +161,11 @@ def test_text_column_sorts_case_insensitively():
     assert a < b
 
 
-def test_age_column_ascending_matches_the_current_list_order():
-    # KNOWN DISCREPANCY (kept on purpose during the Treeview refactor, to be decided separately):
-    # the old code's comment says "ascending = longest running first", but its key (negative start
-    # time) puts the NEWEST process first when ascending. This test pins what the list does today.
+def test_age_column_puts_longest_running_first_when_ascending():
     favorites = frozenset()
     older = sort_key(_port(1, process_create_time=100.0), "process_create_time", favorites)
     newer = sort_key(_port(2, process_create_time=200.0), "process_create_time", favorites)
-    assert newer < older
+    assert older < newer
 
 
 def test_no_column_sorts_by_port_number():
