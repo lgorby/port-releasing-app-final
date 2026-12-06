@@ -4,6 +4,8 @@ import pytest
 
 from src.services.port_rows import (
     STAR_OFF,
+    build_row,
+    sort_rows,
     STAR_ON,
     TAG_CAUTION,
     TAG_CRITICAL,
@@ -171,3 +173,45 @@ def test_age_column_puts_longest_running_first_when_ascending():
 def test_no_column_sorts_by_port_number():
     favorites = frozenset()
     assert sort_key(_port(22), None, favorites) < sort_key(_port(443), None, favorites)
+
+
+# --- sort_rows: favourites first in both directions (decided by the user) -------------------
+
+def _tree_row(number, risk="safe", owner="", create=None, connections=1):
+    port = {"port": number, "protocol": "TCP", "process": "p.exe", "pid": number,
+            "process_create_time": create or 0, "connection_count": connections}
+    return build_row(port, risk=risk, owner_text=owner, is_favorite=False, now=1_000_000.0)
+
+
+def _numbers(rows):
+    return [row.port["port"] for row in rows]
+
+
+def test_sort_rows_favourites_first_ascending():
+    rows = [_tree_row(22), _tree_row(9000), _tree_row(80)]
+    assert _numbers(sort_rows(rows, "port", frozenset({9000}), ascending=True)) == [9000, 22, 80]
+
+
+def test_sort_rows_favourites_first_descending():
+    rows = [_tree_row(22), _tree_row(9000), _tree_row(80)]
+    assert _numbers(sort_rows(rows, "port", frozenset({9000}), ascending=False)) == [9000, 80, 22]
+
+
+def test_sort_rows_favourites_first_when_no_column_is_chosen():
+    rows = [_tree_row(443), _tree_row(9000), _tree_row(22)]
+    assert _numbers(sort_rows(rows, None, frozenset({9000}))) == [9000, 22, 443]
+
+
+def test_sort_rows_age_column_keeps_favourites_first_in_both_directions():
+    # older process = earlier start time = longest running
+    rows = [_tree_row(1, create=100.0), _tree_row(2, create=200.0), _tree_row(3, create=300.0)]
+    favorites = frozenset({3})
+    assert _numbers(sort_rows(rows, "process_create_time", favorites, ascending=True)) == [3, 1, 2]
+    assert _numbers(sort_rows(rows, "process_create_time", favorites, ascending=False)) == [3, 2, 1]
+
+
+def test_sort_rows_risk_column_keeps_favourites_first_in_both_directions():
+    rows = [_tree_row(1, risk="critical"), _tree_row(2, risk="safe"), _tree_row(3, risk="caution")]
+    favorites = frozenset({1})
+    assert _numbers(sort_rows(rows, "_risk", favorites, ascending=True)) == [1, 2, 3]
+    assert _numbers(sort_rows(rows, "_risk", favorites, ascending=False)) == [1, 3, 2]

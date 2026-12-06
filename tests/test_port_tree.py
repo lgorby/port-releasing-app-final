@@ -135,16 +135,14 @@ def test_sort_keeps_favourites_first(root):
     assert table.visible_ports()[0]["port"] == 9000
 
 
-def test_descending_sort_keeps_current_order_pending_user_decision(root):
-    # PINS CURRENT BEHAVIOUR, NOT THE INTENDED ONE. The old grid reversed its whole sort key (favourite
-    # flag and column), so in descending order favourites end up LAST. The old _sort_ports docstring says
-    # "always at the top", which the code does not do in descending order. The user has not decided yet
-    # (keep current, or always first). If the user decides otherwise, change this test with the code.
+def test_descending_sort_keeps_favourites_first(root):
+    # DECIDED BY THE USER: favourites always stay at the top, in both directions (the old docstring said so).
+    # The direction applies to the column part only.
     table = PortTree(root)
     table.fill([_row(_port(22)), _row(_port(9000)), _row(_port(80))], favorites=[9000])
     table.sort_by("port")
     table.sort_by("port")
-    assert [p["port"] for p in table.visible_ports()] == [80, 22, 9000]
+    assert [p["port"] for p in table.visible_ports()] == [9000, 80, 22]
 
 
 def test_heading_shows_the_sort_arrow(root):

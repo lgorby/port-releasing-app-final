@@ -9,7 +9,7 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Dict, List, Optional, Sequence
 
-from ..services.port_rows import TreeRow, risk_tag, sort_key
+from ..services.port_rows import TreeRow, risk_tag, sort_rows
 from .port_list_style import tag_colors
 
 # (column key, heading text, minimum width in px). Same columns and order as the old list.
@@ -89,13 +89,8 @@ class PortTree(ttk.Frame):
 
     def _sort_rows(self) -> None:
         data_column = SORT_COLUMN.get(self._sort_key) if self._sort_key else None
-        reverse = (not self._ascending) if self._sort_key else False
-        self._rows.sort(
-            key=lambda row: sort_key(
-                row.port, data_column, self._favorites, risk=row.risk, owner_text_value=row.owner_text
-            ),
-            reverse=reverse,
-        )
+        ascending = self._ascending if self._sort_key else True
+        self._rows = sort_rows(self._rows, data_column, self._favorites, ascending)
 
     def _show(self) -> None:
         tree = self.tree

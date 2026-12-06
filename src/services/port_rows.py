@@ -6,7 +6,7 @@ copied from the old row builder, so the table shows the same text and sorts the 
 """
 
 from dataclasses import dataclass
-from typing import Any, Dict, FrozenSet, Optional, Tuple
+from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from .owner_resolver import owner_column_text
 
@@ -176,3 +176,24 @@ def build_row(
         "status": status_text(risk, cve_id, conflict, suspicious),
     }
     return TreeRow(port=port, values=values, risk=risk, owner_text=owner_text, is_favorite=is_favorite)
+
+
+def sort_rows(
+    rows: List["TreeRow"],
+    column: Optional[str],
+    favorites: FrozenSet[int],
+    ascending: bool = True,
+) -> List["TreeRow"]:
+    """Sort rows by a column, keeping favourites at the top in BOTH directions (decided by the user).
+
+    The direction is applied to the column part only; favourites are sorted on their own and placed first.
+    """
+    reverse = not ascending
+
+    def column_value(row: "TreeRow") -> Any:
+        return sort_key(row.port, column, favorites, risk=row.risk, owner_text_value=row.owner_text)[1]
+
+    favorite_rows = [row for row in rows if row.port.get("port", 0) in favorites]
+    other_rows = [row for row in rows if row.port.get("port", 0) not in favorites]
+    return (sorted(favorite_rows, key=column_value, reverse=reverse)
+            + sorted(other_rows, key=column_value, reverse=reverse))

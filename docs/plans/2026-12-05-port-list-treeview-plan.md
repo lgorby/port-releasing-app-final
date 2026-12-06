@@ -207,10 +207,12 @@ Status: 1a (1a4335c) and 1b (16ea8af) approved. The age sort fix is ebd4e94 (app
 is 0dc1b8f. 1c waits for the user's answer on the favourite star colour.
 
 Decided facts (checked in the code at 0dc1b8f):
-- Descending sort: the old grid reverses its whole sort key (favourite flag and column), so favourites go LAST when
-  sorting descending. The Treeview table does the same; test_descending_sort_keeps_current_order_pending_user_decision
-  pins it. The old _sort_ports docstring says "favourites always at the top", which the code does not do in
-  descending order. Not changed in 1c.
+- (a) DECIDED by the user: favourites always stay at the top, in both ascending and descending order (as the old
+  _sort_ports docstring says). The rule is one shared function, `sort_rows()` in `src/services/port_rows.py`: favourites
+  are sorted on their own and placed first, and the direction applies to the column part only. Tested in
+  `tests/test_port_rows.py` (both directions, no column, age, risk) and `tests/test_port_tree.py`. The old grid
+  (flag off, the grouped view) still has its previous behaviour until it is removed in 1d; its code is not changed in
+  this commit.
 - Favourite star colour: a Treeview colours a whole row with one tag, so the star cannot have its own colour. Until
   the user answers, the star has no colour of its own and shows in the row's risk colour. Design doc section 4 is not
   changed yet.
