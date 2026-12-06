@@ -170,8 +170,8 @@ Theme
 
 - Each row gets one tag from its risk: `safe`, `caution` or `critical`. Group header rows get a tag of their
   aggregate risk.
-- `tag_configure("safe", foreground=...)` etc. set the text colour (light: `#4CAF50`, `#FF9800`, `#F44336`; dark:
-  `#81C784`, `#FFB74D`, `#E57373`, taken from the spec's palette in one place).
+- `tag_configure("safe", foreground=...)` etc. set the text colour (light: `#1B5E20`, `#FF9800`, `#F44336`; dark:
+  `#4CAF50`, `#FFB74D`, `#E57373`, taken from the spec's palette in one place). The Safe colours were changed on 2026-12-05 after the user confirmed them on screen in both modes.
 - Background for group headers: a tag `group` with the current group background (`#E3F2FD` light, `#1A3A5C` dark).
 - Selection highlight: the Treeview's own selection (`ttk.Style().map("Treeview", background=..., foreground=...)`),
   so it follows the theme. The old `#2196F3` row fill goes away.
