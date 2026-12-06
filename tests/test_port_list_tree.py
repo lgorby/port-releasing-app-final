@@ -54,6 +54,7 @@ def _reset(view):
     """Each test starts with no selection, the flat view, and the full port list."""
     view.is_grouped_view = False
     view._on_view_mode_change("Flat")
+    view._clear_filters()
     view.port_scanner.ports = _ports()
     view.refresh()
     view.port_tree.clear_selection()
@@ -142,3 +143,80 @@ def test_grouped_view_with_flag_on_still_uses_the_old_grid(view):
     view._on_view_mode_change("Flat")
     view.update()
     assert shown(view.port_tree)
+
+
+def _numbers(view):
+    return sorted(p["port"] for p in view.selected_ports_list)
+
+
+def test_ctrl_a_selects_every_visible_port(view):
+    view._on_select_all()
+    assert _numbers(view) == [22, 80, 443]
+    assert view.port_tree.selected_ports() and view.release_btn.cget("state") == "normal"
+
+
+def test_select_by_process_adds_ports_and_deselect_removes_them(view):
+    _select_port(view, 22)
+    view._select_ports_for_process("httpd.exe")
+    assert _numbers(view) == [22, 80, 443]
+    view._deselect_ports_for_process("httpd.exe")
+    assert _numbers(view) == [22]
+
+
+def test_clear_selection_empties_the_panel_and_disables_release(view):
+    _select_port(view, 80)
+    view._clear_all_selection()
+    assert view.selected_port is None
+    assert view.selected_ports_list == []
+    assert view.release_btn.cget("state") == "disabled"
+
+
+def test_resolve_from_dashboard_selects_the_port(view):
+    view.select_port(443, 102)
+    assert _numbers(view) == [443]
+    assert view.selected_port["port"] == 443
+    assert [p["port"] for p in view.port_tree.selected_ports()] == [443]
+
+
+def test_dashboard_risk_card_filters_table(view):
+    view._filter_by_risk_level("critical")
+    expected = [p for p in _ports() if view.classifier.classify(p) == "critical"]
+    assert view.risk_level_var.get() == "Critical"
+    assert sorted(p["port"] for p in view.port_tree.visible_ports()) == sorted(p["port"] for p in expected)
+
+
+def test_row_menu_filter_by_process_filters_table(view):
+    view._filter_by_process("httpd.exe")
+    assert view.search_var.get() == "httpd.exe"
+    assert [p["process"] for p in view.port_tree.visible_ports()] == ["httpd.exe", "httpd.exe"]
+
+
+def test_clicking_group_header_with_flag_on_selects_as_before(view):
+    view._on_view_mode_change("Grouped")
+    view._select_group("httpd.exe")
+    assert _numbers(view) == [80, 443]
+    assert view.release_btn.cget("state") == "normal"
+    view._on_view_mode_change("Flat")
+    assert sorted(p["port"] for p in view.port_tree.selected_ports()) == [80, 443]
+
+
+def test_release_cancel_releases_nothing(view):
+    _select_port(view, 22)
+    view._on_release_click()
+    assert view.confirm_frame.winfo_manager() == "pack"
+    view._hide_release_confirm()
+    assert view.confirm_frame.winfo_manager() == ""
+    assert _numbers(view) == [22]
+    assert view.port_tree.row_count() == 3
+
+
+def test_no_matching_ports_shows_empty_state_and_clears_selection(view):
+    _select_port(view, 22)
+    view.search_var.set("no-such-program")
+    view._apply_filters()
+    assert view.port_tree.row_count() == 0
+    assert not shown(view.port_tree)
+    assert shown(view.empty_label)
+    assert view.selected_port is None
+    assert view.release_btn.cget("state") == "disabled"
+    view._clear_filters()

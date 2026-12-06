@@ -30,9 +30,9 @@ from ..services.release_wording import (
     release_many_button_text,
 )
 
-# Step 1b of the Treeview plan: the new table (port_tree.py) is built beside the old grid and is not used yet.
-# False keeps the app exactly as it was. Step 1c switches it to True; step 1d removes this flag.
-USE_TREEVIEW = False
+# The flat view is a native table (port_tree.py). The grouped view still uses the old grid until step 1d.
+# Step 1c switched this on; step 1d removes this flag.
+USE_TREEVIEW = True
 
 if TYPE_CHECKING:
     from ..services.port_scanner import PortScanner
@@ -414,6 +414,8 @@ class PortListView(ctk.CTkFrame):
             self.port_tree.grid(row=2, column=0, sticky="nsew", padx=10, pady=5)
             self.port_tree.grid_remove()
             self.port_tree.tree.bind("<<TreeviewSelect>>", self._on_tree_select)
+            self.port_tree.tree.bind("<Button-1>", self._on_tree_click)
+            self.port_tree.tree.bind("<Button-3>", self._on_tree_right_click)
 
         # Empty state label
         self.empty_label = ctk.CTkLabel(
@@ -1007,13 +1009,13 @@ class PortListView(ctk.CTkFrame):
         """Update the port list display."""
         # The Treeview shows the flat view only, and only when there are ports (no ports: the old empty label)
         tree_mode = self.port_tree is not None and not self.is_grouped_view and bool(self.filtered_ports)
-        self._show_tree(tree_mode)
 
-        # Save currently selected ports by their unique identifiers (port, pid, protocol).
-        # In the Treeview the keys come from the table, which still shows the rows selected before this refill;
-        # the row numbers in selected_indices may already point at other ports after a rescan.
+        # Save currently selected ports by their unique identifiers (port, pid, protocol), before the table changes.
+        # When the Treeview is on screen, its selection is the truth; otherwise the old row numbers are.
+        # (The row numbers may already point at other ports after a rescan.)
+        was_tree = self._tree_is_shown()
         selected_port_keys = set()
-        if tree_mode:
+        if was_tree:
             selected_port_keys = {self._port_key(port) for port in self.port_tree.selected_ports()}
         else:
             for idx in self.selected_indices:
@@ -1021,6 +1023,7 @@ class PortListView(ctk.CTkFrame):
                     port = self.filtered_ports[idx]
                     key = (port.get("port"), port.get("pid"), port.get("protocol"))
                     selected_port_keys.add(key)
+        self._show_tree(tree_mode)
 
         # Clear existing rows
         for widget in self.list_frame.winfo_children():
@@ -1033,6 +1036,9 @@ class PortListView(ctk.CTkFrame):
         self.selected_indices = set()
 
         if not self.filtered_ports:
+            if self.port_tree is not None:  # no rows: the table is empty and nothing is selected
+                self.port_tree.fill([])
+                self._sync_selection()
             self.empty_label = ctk.CTkLabel(
                 self.list_frame,
                 text="No ports found",
@@ -1901,9 +1907,52 @@ class PortListView(ctk.CTkFrame):
         self.port_tree.select_where(lambda port: self._port_key(port) in selected_port_keys)
         self._sync_selection()
 
+    def _tree_is_shown(self) -> bool:
+        """True when the Treeview table is on screen (the flat view with ports)."""
+        return self.port_tree is not None and self.port_tree.winfo_manager() == "grid"
+
+    def _index_of_port(self, port: Dict[str, Any]) -> Optional[int]:
+        """The row number of a port in filtered_ports, found by its (port, pid, protocol) key."""
+        key = self._port_key(port)
+        for index, candidate in enumerate(self.filtered_ports):
+            if self._port_key(candidate) == key:
+                return index
+        return None
+
     def _on_tree_select(self, event=None):
         """The Treeview's selection changed (click, Ctrl or Shift click, arrow keys)."""
         self._sync_selection()
+        self.port_tree.reveal()
+
+    def _on_tree_click(self, event):
+        """A click in the table. The star toggles a favourite; Connections and a status with details open them.
+        Those clicks do not select the row, as before. Other cells use the Treeview's own selection."""
+        cell = self.port_tree.cell_at(event.x, event.y)
+        if cell is None:
+            return None
+        port, column = cell
+        if column == "star":
+            self._toggle_favorite(port.get("port", 0))
+            return "break"
+        if column == "connections":
+            self._show_connection_details(event, port)
+            return "break"
+        if column == "status" and self.vulnerability_db:
+            info = self.vulnerability_db.get_vulnerability_summary(port)
+            if info is not None:
+                self._show_vulnerability_details(event, port, info)
+                return "break"
+        return None
+
+    def _on_tree_right_click(self, event):
+        """Right-click on a table row: the same menu as before."""
+        cell = self.port_tree.cell_at(event.x, event.y)
+        if cell is None:
+            return
+        port, _ = cell
+        index = self._index_of_port(port)
+        if index is not None:
+            self._on_row_right_click(event, index, port, None)
 
     def _sync_selection(self):
         """The one place that copies the Treeview's selection into the side panel, the count and the Release targets."""
@@ -1920,7 +1969,7 @@ class PortListView(ctk.CTkFrame):
         self._update_selection_count()
 
     def scroll_row_into_view(self, row_frame):
-        """Scroll the list just enough that the given row is fully visible."""
+        """Scroll the grouped view's grid just enough that the given row is fully visible (until step 1d)."""
         canvas = self.list_frame._parent_canvas
         self.list_frame.update_idletasks()
         row_top = row_frame.winfo_y()
@@ -1956,6 +2005,11 @@ class PortListView(ctk.CTkFrame):
     def _on_select_all(self, event=None):
         """Handle Ctrl+A to select all visible rows."""
         if not self.filtered_ports:
+            return "break"
+
+        if self._tree_is_shown():
+            self.port_tree.select_where(lambda port: True)
+            self._sync_selection()
             return "break"
 
         # Select all indices
@@ -2010,25 +2064,31 @@ class PortListView(ctk.CTkFrame):
         except Exception:
             pass
 
-    def _on_row_right_click(self, event, index: int, port: Dict[str, Any], row_frame: ctk.CTkFrame):
+    def _on_row_right_click(self, event, index: int, port: Dict[str, Any], row_frame: Optional[ctk.CTkFrame]):
         """Handle right-click on a row to show context menu.
 
         Args:
             event: Tkinter event with click coordinates
             index: Index of the clicked row in filtered_ports
             port: Port dictionary for the clicked row
-            row_frame: The frame widget of the clicked row
+            row_frame: The frame widget of the clicked row (None in the Treeview table)
         """
 
         # First, select the row if not already selected
         if index not in self.selected_indices:
-            # Clear previous selection and select this row
-            self._clear_selection_highlighting()
-            self.selected_indices = {index}
-            self.last_selected_index = index
-            row_frame.configure(fg_color="#2196F3")
-            self._update_selected_ports_list()
-            self._update_selection_count()
+            if self._tree_is_shown():
+                key = self._port_key(port)
+                self.port_tree.select_where(lambda p: self._port_key(p) == key)
+                self._sync_selection()
+                self.port_tree.show_selection()
+            else:
+                # Clear previous selection and select this row
+                self._clear_selection_highlighting()
+                self.selected_indices = {index}
+                self.last_selected_index = index
+                row_frame.configure(fg_color="#2196F3")
+                self._update_selected_ports_list()
+                self._update_selection_count()
 
         # Get port info for context menu
         port_num = port.get("port", 0)
@@ -2167,6 +2227,11 @@ class PortListView(ctk.CTkFrame):
         Args:
             process_name: Name of the process to select ports for
         """
+        if self._tree_is_shown():
+            self.port_tree.select_where(lambda port: port.get("process") == process_name, add=True)
+            self._sync_selection()
+            return
+
         for idx, port in enumerate(self.filtered_ports):
             if port.get("process") == process_name:
                 self.selected_indices.add(idx)
@@ -2190,6 +2255,11 @@ class PortListView(ctk.CTkFrame):
         Args:
             process_name: Name of the process to deselect ports for
         """
+        if self._tree_is_shown():
+            self.port_tree.deselect_where(lambda port: port.get("process") == process_name)
+            self._sync_selection()
+            return
+
         for idx, port in enumerate(self.filtered_ports):
             if port.get("process") == process_name:
                 self.selected_indices.discard(idx)
@@ -2210,6 +2280,10 @@ class PortListView(ctk.CTkFrame):
 
     def _clear_all_selection(self):
         """Clear all selected rows."""
+        if self._tree_is_shown():
+            self.port_tree.clear_selection()
+            self._sync_selection()
+            return
         self._clear_selection_highlighting()
         self.selected_indices = set()
         self.selected_ports_list = []
@@ -2508,7 +2582,7 @@ class PortListView(ctk.CTkFrame):
 
     def _select_ports(self, ports: List[Dict[str, Any]]):
         """Select the rows of these ports (after a refresh), so they can be acted on again."""
-        if self.port_tree is not None:
+        if self._tree_is_shown():
             keys = {self._port_key(port) for port in ports}
             self.port_tree.select_where(lambda port: self._port_key(port) in keys)
             self._sync_selection()
@@ -2617,12 +2691,15 @@ class PortListView(ctk.CTkFrame):
         selection (the others stay selected, as the design says). Without it, or in the grid, the whole
         selection is cleared before the refresh, as before.
         """
-        per_port = self.port_tree is not None and released is not None
-        if per_port:
+        in_tree = self._tree_is_shown()
+        if in_tree and released is not None:
             gone = {self._port_key(port) for port in released}
             keep = {self._port_key(port) for port in self.port_tree.selected_ports()} - gone
             self.port_tree.select_where(lambda port: self._port_key(port) in keep)
             self._sync_selection()  # the panel and the count follow the remaining selection before the refill
+        elif in_tree:
+            self.port_tree.clear_selection()
+            self._sync_selection()
         else:
             # Clear selection first: the refresh would otherwise restore the old row index,
             # which now points at a different port
@@ -2630,7 +2707,7 @@ class PortListView(ctk.CTkFrame):
             self.selected_port = None
         self.refresh()
         self._hide_release_confirm()
-        if per_port:
+        if in_tree:
             self._sync_selection()
         else:
             self.release_btn.configure(state="disabled")
@@ -2733,6 +2810,8 @@ class PortListView(ctk.CTkFrame):
     def _on_filter_change(self, *args):
         """Handle filter change."""
         self._apply_filters()
+        if self._tree_is_shown():  # so the arrow keys reach the table after a filter is picked
+            self.port_tree.tree.focus_set()
 
     def _clear_filters(self):
         """Clear all filters."""
@@ -2795,6 +2874,16 @@ class PortListView(ctk.CTkFrame):
         self.risk_level_var.set("All Risks")
         self.owner_filter_var.set(OWNER_FILTERS[0])
         self._apply_filters()
+
+        if self._tree_is_shown():
+            match = next((port for port in self.filtered_ports
+                          if port.get("port") == port_num and port.get("pid") == pid), None)
+            if match is not None:
+                key = self._port_key(match)
+                self.port_tree.select_where(lambda port: self._port_key(port) == key)
+                self._sync_selection()
+                self.port_tree.show_selection()
+            return
 
         for i, port in enumerate(self.filtered_ports):
             if port.get("port") == port_num and port.get("pid") == pid:

@@ -7,7 +7,7 @@ Step 1b of the Treeview plan: this module is built beside the old grid and is no
 
 import tkinter as tk
 from tkinter import ttk
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from ..services.port_rows import TreeRow, risk_tag, sort_rows
 from .port_list_style import tag_colors
@@ -37,6 +37,8 @@ SORT_COLUMN: Dict[str, Optional[str]] = {
     "connections": "connection_count",
     "status": "_risk",
 }
+
+COLUMN_KEYS = tuple(key for key, _, _ in COLUMNS)
 
 _ARROWS = {True: " ▲", False: " ▼"}
 
@@ -117,14 +119,45 @@ class PortTree(ttk.Frame):
         """The port dicts of the selected rows, in the order shown."""
         return [self._rows[int(iid)].port for iid in self.tree.selection()]
 
-    def select_where(self, predicate) -> int:
-        """Select exactly the rows whose port matches predicate. Returns how many were selected."""
-        items = [str(index) for index, row in enumerate(self._rows) if predicate(row.port)]
+    def select_where(self, predicate, add: bool = False) -> int:
+        """Select the rows whose port matches predicate. Replaces the selection, or adds to it when add is True.
+        Returns how many rows matched."""
+        matched = [str(index) for index, row in enumerate(self._rows) if predicate(row.port)]
+        items = list(dict.fromkeys(list(self.tree.selection()) + matched)) if add else matched
         self.tree.selection_set(items)
-        return len(items)
+        return len(matched)
+
+    def deselect_where(self, predicate) -> None:
+        """Remove the rows whose port matches predicate from the selection; the others stay selected."""
+        keep = [iid for iid in self.tree.selection() if not predicate(self._rows[int(iid)].port)]
+        self.tree.selection_set(keep)
 
     def clear_selection(self) -> None:
         self.tree.selection_set([])
+
+    def show_selection(self) -> None:
+        """After a programmatic selection: focus the first selected row and scroll so it is visible."""
+        selected = self.tree.selection()
+        if selected:
+            self.tree.focus(selected[0])
+            self.tree.see(selected[0])
+
+    def reveal(self) -> None:
+        """After a keyboard move: scroll so the focused row is visible, if it is selected.
+        Does nothing after a refill, when no row has focus."""
+        focus = self.tree.focus()
+        if focus and focus in self.tree.selection():
+            self.tree.see(focus)
+
+    def cell_at(self, x: int, y: int) -> Optional[Tuple[dict, str]]:
+        """The port and column key of the table cell at (x, y); None on a heading or in empty space."""
+        if self.tree.identify_region(x, y) != "cell":
+            return None
+        iid = self.tree.identify_row(y)
+        column = self.tree.identify_column(x)  # "#1", "#2", ... in display order
+        if not iid or not column:
+            return None
+        return self._rows[int(iid)].port, COLUMN_KEYS[int(column[1:]) - 1]
 
     def set_column_width(self, key: str, width: int) -> None:
         self.tree.column(key, width=width)

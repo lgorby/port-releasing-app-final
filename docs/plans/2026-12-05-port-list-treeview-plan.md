@@ -8,6 +8,10 @@ Done:
 - 1b: Treeview beside the grid, flag off (16ea8af, APPROVED).
 - 1c-1: flat view on the Treeview behind the flag, flag still False (7a271a8, APPROVED); release removes only the
   released ports (195a0df, APPROVED); order change and release rule recorded (7ed4ac2, APPROVED).
+- 1c-2: `USE_TREEVIEW = True`; selection, Ctrl+A, right-click menu, select by process, Ctrl+Shift+P, dashboard
+  Resolve, release, force kill, star and Connections / Safe clicks moved to the Treeview through `_sync_selection()`.
+  Grouped view stays on the old grid. Commit pending review (see the 1c-2 note below). Tests: 196 passed.
+  Window checks (1280 px, screenshots, arrow keys, Ctrl and Shift clicks, light and dark) NOT yet run.
 
 HANDOVER (2026-12-05, for a new session; reviewer asked for it):
 - Branch `port-list-treeview`. Last approved: 195a0df (fix) and 7ed4ac2 (docs). Nothing for 1c-2 is written yet.

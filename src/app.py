@@ -365,6 +365,8 @@ class PortManagerApp:
         plv = self.port_list_view
         if not plv or not plv.filtered_ports:
             return
+        if plv._tree_is_shown():
+            return  # the Treeview table moves its own selection with Up and Down
 
         # Determine current index
         current_idx = plv.last_selected_index if plv.last_selected_index is not None else -1
