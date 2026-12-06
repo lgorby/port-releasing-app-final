@@ -2,6 +2,8 @@
 Main Application Class for Port Manager.
 """
 
+import sys
+
 import customtkinter as ctk
 from typing import Optional
 
@@ -9,6 +11,7 @@ from .views.dashboard import DashboardView
 from .views.port_list import PortListView
 from .components.cli_panel import COLLAPSED_WIDTH, CLIPanel
 from .components.navbar import NavigationBar
+from .components.window_chrome import WindowChrome
 from .components.dialogs import ResizableDivider
 from .services.port_scanner import PortScanner
 from .services.classifier import PortClassifier
@@ -74,10 +77,14 @@ class PortManagerApp:
         # Set up global keyboard shortcuts
         self._setup_keyboard_shortcuts()
 
-        # Configure grid for navbar
+        # Windows: our own title bar replaces the Windows one (row 0); other systems keep theirs
+        self.window_chrome = WindowChrome(self.root, "Port Manager") if sys.platform == "win32" else None
+
+        # Configure grid: title bar (row 0), navbar (row 1), main content area (row 2)
         self.root.grid_columnconfigure(0, weight=1)
-        self.root.grid_rowconfigure(0, weight=0)  # Navbar
-        self.root.grid_rowconfigure(1, weight=1)  # Main content area
+        self.root.grid_rowconfigure(0, weight=0)  # Title bar (empty off Windows)
+        self.root.grid_rowconfigure(1, weight=0)  # Navbar
+        self.root.grid_rowconfigure(2, weight=1)  # Main content area
 
         # Create navigation bar
         self.navbar = NavigationBar(
@@ -88,11 +95,11 @@ class PortManagerApp:
             on_refresh=self.refresh_data,
             on_help=lambda: self._show_shortcuts_help(),
         )
-        self.navbar.grid(row=0, column=0, sticky="ew", padx=10, pady=5)
+        self.navbar.grid(row=1, column=0, sticky="ew", padx=10, pady=5)
 
         # Create container for main content + divider + CLI panel
         self.main_container = ctk.CTkFrame(self.root, fg_color="transparent")
-        self.main_container.grid(row=1, column=0, sticky="nsew", padx=10, pady=(0, 10))
+        self.main_container.grid(row=2, column=0, sticky="nsew", padx=10, pady=(0, 10))
         self.main_container.grid_columnconfigure(0, weight=1)  # Content frame expands
         self.main_container.grid_columnconfigure(1, weight=0)  # Divider fixed
         self.main_container.grid_columnconfigure(2, weight=0)  # CLI panel fixed
