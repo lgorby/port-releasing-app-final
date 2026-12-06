@@ -5,6 +5,9 @@ Navigation Bar - Top navigation with view switching and controls.
 import customtkinter as ctk
 from typing import Callable, Optional
 
+# The button of the view on screen: one dark blue in both light and dark mode
+ACTIVE_NAV_COLOR = "#144870"
+
 
 class NavigationBar(ctk.CTkFrame):
     """Top navigation bar with view buttons and controls."""
@@ -100,13 +103,12 @@ class NavigationBar(ctk.CTkFrame):
         """Set the active view button."""
         self.active_view = view
 
-        # Update button styles (could add visual indication here)
-        if view == "dashboard":
-            self.dashboard_btn.configure(fg_color=("gray75", "gray25"))
-            self.port_list_btn.configure(fg_color=ctk.ThemeManager.theme["CTkButton"]["fg_color"])
-        else:
-            self.port_list_btn.configure(fg_color=("gray75", "gray25"))
-            self.dashboard_btn.configure(fg_color=ctk.ThemeManager.theme["CTkButton"]["fg_color"])
+        # The active view's button is dark blue in both modes, so it reads as selected (not as disabled)
+        active, idle = self.dashboard_btn, self.port_list_btn
+        if view != "dashboard":
+            active, idle = idle, active
+        active.configure(fg_color=ACTIVE_NAV_COLOR)
+        idle.configure(fg_color=ctk.ThemeManager.theme["CTkButton"]["fg_color"])
 
     def _on_dashboard_click(self):
         """Handle dashboard button click."""

@@ -3,7 +3,7 @@ Dialog Components - Confirmation and warning dialogs.
 """
 
 import customtkinter as ctk
-from tkinter import Menu
+from .themed_menu import make_menu
 from typing import Callable, Optional
 
 
@@ -2148,7 +2148,7 @@ class CategoryManagementDialog(ctk.CTkToplevel):
         self._select_category(category_id)
 
         # Create context menu
-        context_menu = Menu(self, tearoff=0)
+        context_menu = make_menu(self)
         context_menu.add_command(
             label="Edit",
             command=lambda: None,  # Category already selected, editor is shown

@@ -7,7 +7,7 @@ from typing import Optional
 
 from .views.dashboard import DashboardView
 from .views.port_list import PortListView
-from .components.cli_panel import CLIPanel
+from .components.cli_panel import COLLAPSED_WIDTH, CLIPanel
 from .components.navbar import NavigationBar
 from .components.dialogs import ResizableDivider
 from .services.port_scanner import PortScanner
@@ -33,8 +33,10 @@ class PortManagerApp:
         # Create main window
         self.root = ctk.CTk()
         self.root.title("Port Manager")
-        self.root.geometry("1200x800")
+        self.root.geometry("1280x800")
         self.root.minsize(900, 600)
+        # Largest size, also when maximised: a bigger window only adds empty space to the list
+        self.root.maxsize(1465, 900)
 
         # Initialize services
         self.win_service_resolver = WinServiceResolver()
@@ -113,17 +115,29 @@ class PortManagerApp:
         self.divider.grid(row=0, column=1, sticky="ns", padx=0, pady=0)
 
         # Create CLI panel
+        # The panel starts open, so it is never hidden; its arrow still collapses it
         self.cli_panel = CLIPanel(
             self.main_container,
             width=self.cli_panel_width,
             on_copy=self._on_command_copy,
             on_clear=self._clear_history,
+            on_collapse_change=self._on_cli_collapse_change,
+            collapsed=False,
         )
         self.cli_panel.grid(row=0, column=2, sticky="ns", padx=(0, 0), pady=0)
 
         # Initialize views (lazy loading)
         self.dashboard_view: Optional[DashboardView] = None
         self.port_list_view: Optional[PortListView] = None
+
+    def _on_cli_collapse_change(self, collapsed: bool):
+        """Narrow the panel to its arrow, or open it again at the width the user chose."""
+        if collapsed:
+            self.divider.grid_remove()
+            self.cli_panel.update_width(COLLAPSED_WIDTH)
+        else:
+            self.divider.grid()
+            self.cli_panel.update_width(self.cli_panel_width)
 
     def _on_cli_panel_resize(self, new_width: int):
         """Handle CLI panel resize event."""
@@ -365,6 +379,8 @@ class PortManagerApp:
         plv = self.port_list_view
         if not plv or not plv.filtered_ports:
             return
+        if plv._tree_is_shown():
+            return  # the Treeview table moves its own selection with Up and Down
 
         # Determine current index
         current_idx = plv.last_selected_index if plv.last_selected_index is not None else -1
@@ -403,9 +419,8 @@ class PortManagerApp:
                 cmd = get_kill_command(port.get("pid", 0))
                 plv.on_command(cmd)
 
-            # Scroll to make the row visible
-            # Note: CustomTkinter ScrollableFrame doesn't have a built-in method for this,
-            # but the row should generally be visible if navigating one at a time
+            # Keep the selected row on screen while moving with the arrow keys
+            plv.scroll_row_into_view(row_frame)
 
     def _on_enter_activate(self, event=None):
         """Handle Enter key to activate/show details for selected row."""
